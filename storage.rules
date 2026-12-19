@@ -10,5 +10,22 @@ service firebase.storage {
         && request.resource.contentType.matches('image/(jpeg|png|webp)');
       allow update, delete, list: if false;
     }
+
+    match /delivery_proofs/{orderId}/{filename} {
+      allow get: if request.auth != null && (
+        firestore.get(/databases/(default)/documents/orders/$(orderId)).data.customerId == request.auth.uid
+        || firestore.get(/databases/(default)/documents/orders/$(orderId)).data.merchantId == request.auth.uid
+        || (firestore.get(/databases/(default)/documents/orders/$(orderId)).data.riderId == request.auth.uid
+          && firestore.get(/databases/(default)/documents/rider_accounts/$(request.auth.uid)).data.status == 'approved')
+        || firestore.get(/databases/(default)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active'
+      );
+      allow write: if resource == null && request.resource != null && request.auth != null
+        && firestore.get(/databases/(default)/documents/rider_accounts/$(request.auth.uid)).data.status == 'approved'
+        && firestore.get(/databases/(default)/documents/orders/$(orderId)).data.riderId == request.auth.uid
+        && filename.matches('^[A-Za-z0-9_-]+\\.(jpg|png|webp)$')
+        && request.resource.size > 0 && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update, delete, list: if false;
+    }
   }
 }

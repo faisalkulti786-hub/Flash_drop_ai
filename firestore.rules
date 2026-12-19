@@ -1,69 +1,197 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Offer, stock and checkout state are changed only by trusted server code.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admin_accounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isSupport() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/support_accounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/support_accounts/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isApprovedMerchant(merchantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/merchant_accounts/$(merchantId))
+        && get(/databases/$(database)/documents/merchant_accounts/$(merchantId)).data.status == 'approved';
+    }
+
+    function isApprovedRider() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/rider_accounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/rider_accounts/$(request.auth.uid)).data.status == 'approved';
+    }
+
+    function isPickerFor(merchantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/picker_accounts/$(request.auth.uid))
+        && get(/databases/$(database)/documents/picker_accounts/$(request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/picker_accounts/$(request.auth.uid)).data.merchantId == merchantId;
+    }
+
+    // Server-managed collections: all client writes are denied.
     match /products/{productId} {
-      allow read: if request.auth != null && (resource.data.status == 'active' || resource.data.merchantId == request.auth.uid);
+      allow read: if isSignedIn() && (
+        (resource.data.status == 'active' && resource.data.merchantApproved == true)
+        || resource.data.merchantId == request.auth.uid
+        || isAdmin()
+        || isSupport()
+        || isPickerFor(resource.data.merchantId)
+      );
       allow write: if false;
     }
+
     match /admin_accounts/{adminId} {
-      allow read: if request.auth != null && request.auth.uid == adminId;
+      allow read: if isSignedIn() && (request.auth.uid == adminId || isAdmin());
       allow write: if false;
     }
-    match /deletion_requests/{userId} {
-      allow read: if request.auth != null && (request.auth.uid == userId ||
-        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+
+    match /support_accounts/{staffId} {
+      allow read: if isSignedIn() && (request.auth.uid == staffId || isAdmin());
       allow write: if false;
     }
-    match /support_tickets/{ticketId} {
-      allow read: if request.auth != null && (resource.data.userId == request.auth.uid ||
-        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+
+    match /picker_accounts/{staffId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == staffId
+        || isAdmin()
+        || (isApprovedMerchant(request.auth.uid) && resource.data.merchantId == request.auth.uid)
+      );
       allow write: if false;
     }
+
+    match /rider_accounts/{riderId} {
+      allow read: if isSignedIn() && (request.auth.uid == riderId || isAdmin() || isSupport());
+      allow write: if false;
+    }
+
     match /merchant_accounts/{merchantId} {
-      allow read: if request.auth != null && (request.auth.uid == merchantId ||
-        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+      allow read: if isSignedIn() && (request.auth.uid == merchantId || isAdmin() || isSupport());
       allow write: if false;
     }
+
+    match /store_directory/{merchantId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     match /orders/{orderId} {
-      allow read: if request.auth != null && (resource.data.customerId == request.auth.uid ||
-        (resource.data.merchantId == request.auth.uid && get(/databases/$(database)/documents/merchant_accounts/$(request.auth.uid)).data.status == 'approved'));
+      allow read: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid
+        || (resource.data.merchantId == request.auth.uid && isApprovedMerchant(request.auth.uid))
+        || (resource.data.riderId == request.auth.uid && isApprovedRider())
+        || isPickerFor(resource.data.merchantId)
+        || isAdmin()
+        || isSupport()
+      );
       allow write: if false;
     }
+
+    match /order_secrets/{orderId} {
+      allow read: if isSignedIn() && (resource.data.customerId == request.auth.uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /order_pickup_codes/{orderId} {
+      allow read: if isSignedIn() && (
+        (resource.data.merchantId == request.auth.uid && isApprovedMerchant(request.auth.uid))
+        || isPickerFor(resource.data.merchantId)
+        || isAdmin()
+      );
+      allow write: if false;
+    }
+
+    match /delivery_dispatch/{orderId} {
+      allow read: if isApprovedRider() || isAdmin();
+      allow write: if false;
+    }
+
     match /delivery_quotes/{quoteId} {
-      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow write: if false;
     }
+
     match /group_offers/{offerId} {
-      allow read: if request.auth != null;
+      allow read: if isSignedIn();
       allow write: if false;
       match /members/{memberId} {
-        allow read: if request.auth != null && request.auth.uid == memberId;
+        allow read: if isSignedIn() && (request.auth.uid == memberId || isAdmin());
         allow write: if false;
       }
     }
+
     match /users/{userId}/group_checkout_drafts/{offerId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if false;
     }
+
     match /users/{userId}/notifications/{notificationId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if false;
     }
+
+    match /support_tickets/{ticketId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() || isSupport());
+      allow write: if false;
+      match /messages/{messageId} {
+        allow read: if isSignedIn() && (
+          (exists(/databases/$(database)/documents/support_tickets/$(ticketId))
+            && get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.userId == request.auth.uid)
+          || isAdmin()
+          || isSupport()
+        );
+        allow write: if false;
+      }
+    }
+
+    match /deletion_requests/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if false;
+    }
+
+    match /coupons/{couponId} {
+      allow read: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow write: if false;
+    }
+
+    match /platform_config/{configId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Customer-managed profile, saved addresses, favorites, and restock alerts.
     match /customer_profiles/{userId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create, update: if request.auth != null && request.auth.uid == userId
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create, update: if isSignedIn() && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(['name', 'phone', 'address', 'instructions', 'updatedAt'])
         && request.resource.data.keys().hasAll(['name', 'phone', 'address', 'instructions', 'updatedAt'])
         && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 100
-        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 30
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 30 && request.resource.data.phone.matches('.*[0-9].*')
         && request.resource.data.address is string && request.resource.data.address.size() <= 500
         && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 300
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+
       match /addresses/{addressId} {
-        allow read, delete: if request.auth != null && request.auth.uid == userId;
-        allow create, update: if request.auth != null && request.auth.uid == userId
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create, update: if isSignedIn() && request.auth.uid == userId
           && request.resource.data.keys().hasOnly(['label', 'address', 'instructions', 'updatedAt'])
           && request.resource.data.keys().hasAll(['label', 'address', 'instructions', 'updatedAt'])
           && request.resource.data.label is string && request.resource.data.label.size() >= 1 && request.resource.data.label.size() <= 50
@@ -71,10 +199,36 @@ service cloud.firestore {
           && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 300
           && request.resource.data.updatedAt == request.time;
       }
+
+      match /favorites/{productId} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['productId', 'createdAt'])
+          && request.resource.data.keys().hasAll(['productId', 'createdAt'])
+          && request.resource.data.productId is string
+          && request.resource.data.productId == productId
+          && request.resource.data.productId.size() >= 1 && request.resource.data.productId.size() <= 128
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
+
+      match /restock_alerts/{productId} {
+        allow read, delete: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['productId', 'createdAt'])
+          && request.resource.data.keys().hasAll(['productId', 'createdAt'])
+          && request.resource.data.productId is string
+          && request.resource.data.productId == productId
+          && request.resource.data.productId.size() >= 1 && request.resource.data.productId.size() <= 128
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+      }
     }
+
+    // Legacy customer order previews and groups preserved for backward compatibility.
     match /users/{userId}/order_previews/{orderId} {
-      allow read: if request.auth != null && request.auth.uid == userId;
-      allow create: if request.auth != null && request.auth.uid == userId
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow create: if isSignedIn() && request.auth.uid == userId
         && request.resource.data.keys().hasAll(['status', 'recipient', 'phone', 'address', 'payment', 'total', 'items', 'createdAt'])
         && request.resource.data.keys().hasOnly(['status', 'recipient', 'phone', 'address', 'payment', 'total', 'items', 'createdAt', 'latitude', 'longitude'])
         && request.resource.data.status == 'preview'
@@ -89,9 +243,10 @@ service cloud.firestore {
         && (!('longitude' in request.resource.data) || (request.resource.data.longitude is number && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180));
       allow update, delete: if false;
     }
+
     match /groups/{groupId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(['name', 'target', 'ownerId', 'createdAt'])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
@@ -101,14 +256,16 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
       match /members/{userId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null && request.auth.uid == userId
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && request.auth.uid == userId
           && request.resource.data.keys().hasOnly(['joinedAt'])
           && request.resource.data.joinedAt == request.time
           && existsAfter(/databases/$(database)/documents/groups/$(groupId));
-        allow delete: if request.auth != null && request.auth.uid == userId;
+        allow delete: if isSignedIn() && request.auth.uid == userId;
         allow update: if false;
       }
     }
+
+    // All other paths (including rate_limits and support_rate_limits) are denied by default.
   }
 }

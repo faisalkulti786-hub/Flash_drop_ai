@@ -1,11 +1,11 @@
 {
-    "name": "flashdrop_ai",
-    "short_name": "flashdrop_ai",
+    "name": "FlashDrop AI",
+    "short_name": "FlashDrop AI",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0E1110",
+    "theme_color": "#D6FF3F",
+    "description": "FlashDrop AI — Hyperlocal group-buy and instant grocery delivery.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
