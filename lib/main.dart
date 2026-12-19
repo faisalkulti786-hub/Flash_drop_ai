@@ -1,27 +1,32 @@
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
+import 'account_page.dart';
+import 'admin_studio.dart';
+import 'app_state.dart';
+import 'app_theme.dart';
+import 'customer_shop.dart';
 import 'firebase_options.dart';
 import 'group_page.dart';
-import 'customer_shop.dart';
+import 'merchant_studio.dart';
 import 'orders_page.dart';
-import 'account_page.dart';
+import 'picker_studio.dart';
+import 'pilot_catalog.dart';
 import 'pilot_group_page.dart';
 import 'pilot_orders_page.dart';
-import 'pilot_catalog.dart';
+import 'rider_studio.dart';
+import 'role_dashboard_router.dart';
+import 'support_console.dart';
 
-const pilotSandbox = bool.fromEnvironment('PILOT_SANDBOX');
+const bool pilotSandbox = bool.fromEnvironment('PILOT_SANDBOX');
 
-const bg = Color(0xff111313),
-    card = Color(0xff1c201e),
-    lime = Color(0xffd6ff3f),
-    coral = Color(0xffff6e61),
-    muted = Color(0xff9fa7a1);
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (pilotSandbox) {
@@ -39,8 +44,9 @@ Future<void> main() async {
         : '127.0.0.1';
     await FirebaseAuth.instance.useAuthEmulator(host, 9099);
     FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
-    FirebaseFunctions.instanceFor(region: 'us-central1')
-        .useFunctionsEmulator(host, 5001);
+    FirebaseFunctions.instanceFor(
+      region: 'us-central1',
+    ).useFunctionsEmulator(host, 5001);
     await FirebaseStorage.instance.useStorageEmulator(host, 9199);
   } else {
     await Firebase.initializeApp(
@@ -51,17 +57,26 @@ Future<void> main() async {
 }
 
 class LoginPage extends StatefulWidget {
+  const LoginPage({
+    super.key,
+    required this.onContinue,
+    this.onExploreDemo,
+  });
+
   final ValueChanged<String> onContinue;
-  const LoginPage({super.key, required this.onContinue});
+  final VoidCallback? onExploreDemo;
+
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final email = TextEditingController();
-  final password = TextEditingController();
-  String role = 'Customer';
-  bool createAccount = false, busy = false;
+  final TextEditingController email = TextEditingController();
+  final TextEditingController password = TextEditingController();
+  bool createAccount = false;
+  bool busy = false;
+  bool obscurePassword = true;
+
   @override
   void dispose() {
     email.dispose();
@@ -69,20 +84,27 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Future<void> submit() async {
-    if (!email.text.contains('@')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a valid email address to continue.'),
-        ),
-      );
+    if (busy) return;
+    final address = email.text.trim();
+    if (!address.contains('@')) {
+      _showMessage('Enter a valid email address to continue.');
       return;
     }
     if (password.text.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password must be at least 6 characters.'),
-        ),
+      _showMessage('Password must be at least 6 characters.');
+      return;
+    }
+    if (Firebase.apps.isEmpty) {
+      _showMessage(
+        'Sign-in is unavailable in offline mode. Tap Explore demo to preview the shop.',
       );
       return;
     }
@@ -90,44 +112,45 @@ class _LoginPageState extends State<LoginPage> {
     try {
       if (createAccount) {
         await FirebaseAuth.instance.createUserWithEmailAndPassword(
-          email: email.text.trim(),
+          email: address,
           password: password.text,
         );
       } else {
         await FirebaseAuth.instance.signInWithEmailAndPassword(
-          email: email.text.trim(),
+          email: address,
           password: password.text,
         );
       }
-      // Signing in never grants a merchant or rider role from a UI selection.
+      // Signing in never grants privileged roles from client UI input;
+      // server-verified account documents determine workspace access.
       if (mounted) widget.onContinue('Customer');
     } on FirebaseAuthException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(switch (e.code) {
-              'invalid-credential' || 'wrong-password' || 'user-not-found' => 'Email or password is incorrect. If you are new, create a FlashDrop account first.',
-              'email-already-in-use' =>
-                'This email already has an account. Sign in instead.',
-              'network-request-failed' => 'Could not connect. Check your internet connection and try again.',
-              _ => e.message ?? 'Unable to sign in. Please try again.',
-            }),
-          ),
-        );
-      }
+      _showMessage(switch (e.code) {
+        'invalid-credential' || 'wrong-password' || 'user-not-found' =>
+          'Email or password is incorrect. If you are new, create a FlashDrop account first.',
+        'email-already-in-use' =>
+          'This email already has an account. Sign in instead.',
+        'network-request-failed' =>
+          'Could not connect. Check your internet connection and try again.',
+        _ => e.message ?? 'Unable to sign in. Please try again.',
+      });
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   Future<void> resetPassword() async {
+    if (busy) return;
     final address = email.text.trim();
     if (!address.contains('@')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter your email address first.')),
-      );
+      _showMessage('Enter your email address first.');
       return;
     }
+    if (Firebase.apps.isEmpty) {
+      _showMessage('Password reset requires a connected Firebase project.');
+      return;
+    }
+    setState(() => busy = true);
     try {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: address);
       if (mounted) {
@@ -141,19 +164,25 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } on FirebaseAuthException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message ?? 'Could not send the reset email.'),
-          ),
-        );
-      }
+      _showMessage(e.message ?? 'Could not send the reset email.');
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
   }
 
   Future<void> openDemo() async {
+    if (busy) return;
     if (!pilotSandbox) {
-      widget.onContinue(role);
+      final explore = widget.onExploreDemo;
+      if (explore != null) {
+        explore();
+      } else {
+        widget.onContinue('Customer');
+      }
+      return;
+    }
+    if (Firebase.apps.isEmpty) {
+      _showMessage('Demo sign-in requires the local Firebase emulators.');
       return;
     }
     setState(() => busy = true);
@@ -164,247 +193,368 @@ class _LoginPageState extends State<LoginPage> {
       );
       if (mounted) widget.onContinue('Customer');
     } on FirebaseAuthException {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Demo sign-in failed. Start the demo services and seed the sample accounts, then try again.',
-            ),
-          ),
-        );
-      }
+      _showMessage(
+        'Demo sign-in failed. Start the demo services and seed the sample accounts, then try again.',
+      );
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 24),
-                const Row(
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 430),
+              child: AutofillGroup(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Logo(),
-                    SizedBox(width: 10),
-                    Text(
-                      'FLASHDROP',
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        const Logo(),
+                        const SizedBox(width: 10),
+                        const Text(
+                          'FLASHDROP',
+                          style: TextStyle(
+                            letterSpacing: 2.5,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 17,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (pilotSandbox)
+                          const StatusPill(
+                            label: 'LOCAL SANDBOX',
+                            color: AppColors.amber,
+                            icon: Icons.science_outlined,
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 44),
+                    const Text(
+                      'Drops move\nfaster together.',
                       style: TextStyle(
-                        letterSpacing: 2.5,
+                        fontSize: 38,
+                        height: 0.98,
                         fontWeight: FontWeight.w900,
-                        fontSize: 17,
+                        letterSpacing: -0.6,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 48),
-                const Text(
-                  'Drops move\nfaster together.',
-                  style: TextStyle(
-                    fontSize: 38,
-                    height: .98,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Shop local, build group savings, and get every order moving.',
-                  style: TextStyle(color: muted, fontSize: 16, height: 1.4),
-                ),
-                const SizedBox(height: 34),
-                const Text(
-                  'Choose a demo workspace',
-                  style: TextStyle(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 10),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'Customer',
-                      icon: Icon(Icons.shopping_bag_outlined),
-                      label: Text('Shop'),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Shop local, build group savings, and get every order moving.',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 16,
+                        height: 1.4,
+                      ),
                     ),
-                    ButtonSegment(
-                      value: 'Merchant',
-                      icon: Icon(Icons.storefront_outlined),
-                      label: Text('Sell'),
+                    const SizedBox(height: 30),
+                    const Text(
+                      'EMAIL ADDRESS',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                    ButtonSegment(
-                      value: 'Rider',
-                      icon: Icon(Icons.delivery_dining),
-                      label: Text('Ride'),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: email,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const <String>[AutofillHints.email],
+                      onSubmitted: (_) {
+                        if (!busy) submit();
+                      },
+                      decoration: const InputDecoration(
+                        hintText: 'you@example.com',
+                        prefixIcon: Icon(Icons.mail_outline_rounded),
+                      ),
                     ),
-                  ],
-                  selected: {role},
-                  onSelectionChanged: (v) => setState(() => role = v.first),
-                ),
-                const SizedBox(height: 25),
-                const Text(
-                  'EMAIL ADDRESS',
-                  style: TextStyle(
-                    color: muted,
-                    fontSize: 11,
-                    letterSpacing: 1.2,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: email,
-                  keyboardType: TextInputType.emailAddress,
-                  onSubmitted: (_) => submit(),
-                  decoration: InputDecoration(
-                    hintText: 'you@example.com',
-                    filled: true,
-                    fillColor: card,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide: BorderSide.none,
+                    const SizedBox(height: 14),
+                    const Text(
+                      'PASSWORD',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 11,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: password,
-                  obscureText: true,
-                  onSubmitted: (_) => submit(),
-                  decoration: InputDecoration(
-                    hintText: 'Password (at least 6 characters)',
-                    filled: true,
-                    fillColor: card,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(15),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: busy ? null : submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: lime,
-                      foregroundColor: bg,
-                      minimumSize: const Size.fromHeight(54),
-                    ),
-                    child: Text(
-                      busy
-                          ? 'Please wait…'
-                          : createAccount
-                          ? 'Create account'
-                          : 'Sign in',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 13),
-                Center(
-                  child: TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() => createAccount = !createAccount),
-                    child: Text(
-                      createAccount
-                          ? 'Already have an account? Sign in'
-                          : 'New here? Create an account',
-                    ),
-                  ),
-                ),
-                if (!createAccount)
-                  Center(
-                    child: TextButton(
-                      onPressed: busy ? null : resetPassword,
-                      child: const Text('Forgot password?'),
-                    ),
-                  ),
-                Center(
-                  child: TextButton(
-                    onPressed: busy ? null : openDemo,
-                    child: const Text('Explore demo'),
-                  ),
-                ),
-                const SizedBox(height: 26),
-                Container(
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                    color: const Color(0xff252c22),
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.auto_awesome, color: lime),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Flash AI helps you find better baskets and smarter drops.',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: password,
+                      obscureText: obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      autofillHints: <String>[
+                        createAccount
+                            ? AutofillHints.newPassword
+                            : AutofillHints.password,
+                      ],
+                      onSubmitted: (_) {
+                        if (!busy) submit();
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'Password (at least 6 characters)',
+                        prefixIcon: const Icon(Icons.lock_outline_rounded),
+                        suffixIcon: IconButton(
+                          tooltip: obscurePassword
+                              ? 'Show password'
+                              : 'Hide password',
+                          onPressed: () => setState(
+                            () => obscurePassword = !obscurePassword,
+                          ),
+                          icon: Icon(
+                            obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.verified_user_outlined,
+                          size: 15,
+                          color: AppColors.textSubtle,
+                        ),
+                        SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Your role (shopper, merchant, picker, rider, support, or admin) is resolved automatically from your server-verified account.',
+                            style: TextStyle(
+                              color: AppColors.textSubtle,
+                              fontSize: 12,
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: busy ? null : submit,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54),
+                        ),
+                        child: Text(
+                          busy
+                              ? 'Please wait…'
+                              : createAccount
+                              ? 'Create account'
+                              : 'Sign in',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Center(
+                      child: TextButton(
+                        onPressed: busy
+                            ? null
+                            : () =>
+                                  setState(() => createAccount = !createAccount),
+                        child: Text(
+                          createAccount
+                              ? 'Already have an account? Sign in'
+                              : 'New here? Create an account',
+                        ),
+                      ),
+                    ),
+                    if (!createAccount)
+                      Center(
+                        child: TextButton(
+                          onPressed: busy ? null : resetPassword,
+                          child: const Text('Forgot password?'),
+                        ),
+                      ),
+                    Center(
+                      child: TextButton(
+                        onPressed: busy ? null : openDemo,
+                        child: const Text('Explore demo'),
+                      ),
+                    ),
+                    if (pilotSandbox)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Center(
+                          child: Text(
+                            'Demo signs in as shopper@example.test (local emulator only).',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: AppColors.textSubtle,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 22),
+                    Container(
+                      padding: const EdgeInsets.all(15),
+                      decoration: BoxDecoration(
+                        color: AppColors.limeMuted,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.lime.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.auto_awesome, color: AppColors.lime),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Flash AI helps you find better baskets and smarter drops.',
+                              style: TextStyle(
+                                color: AppColors.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class FlashDrop extends StatefulWidget {
   const FlashDrop({super.key});
+
   @override
   State<FlashDrop> createState() => _FlashDropState();
 }
 
 class _FlashDropState extends State<FlashDrop> {
-  String? signedInRole;
-  bool showSplash = true;
+  StreamSubscription<User?>? _authSub;
+  User? _authUser;
+  bool _demoMode = false;
+  bool _showSplash = true;
+
   @override
   void initState() {
     super.initState();
-    if (Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null) {
-      signedInRole = 'Customer';
+    if (Firebase.apps.isNotEmpty) {
+      _authUser = FirebaseAuth.instance.currentUser;
+      _authSub = FirebaseAuth.instance.authStateChanges().listen((user) {
+        if (!mounted) return;
+        if (user != null) {
+          setState(() {
+            _authUser = user;
+            _demoMode = false;
+          });
+        } else if (_authUser != null) {
+          // Only leave Hub when a previously signed-in session ends; never
+          // let authStateChanges(null) kick users out of the guest demo.
+          setState(() {
+            _authUser = null;
+            _demoMode = false;
+          });
+        }
+      });
     }
   }
 
   @override
-  Widget build(BuildContext c) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: bg,
-      colorScheme: const ColorScheme.dark(primary: lime, surface: card),
-      fontFamily: 'Arial',
-    ),
-    home: showSplash
-        ? StartupSplash(onFinished: () => setState(() => showSplash = false))
-        : signedInRole == null
-        ? LoginPage(onContinue: (role) => setState(() => signedInRole = role))
-        : Hub(
-            initialRole: signedInRole!,
-            onLogout: () async {
-              if (Firebase.apps.isNotEmpty) {
-                await FirebaseAuth.instance.signOut();
-              }
-              if (mounted) setState(() => signedInRole = null);
-            },
-          ),
-  );
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  void _onAuthenticated(String _) {
+    if (!mounted) return;
+    setState(() {
+      _authUser = Firebase.apps.isNotEmpty
+          ? FirebaseAuth.instance.currentUser
+          : null;
+      _demoMode = _authUser == null;
+    });
+  }
+
+  void _onExploreDemo() {
+    if (!mounted) return;
+    setState(() {
+      _authUser = Firebase.apps.isNotEmpty
+          ? FirebaseAuth.instance.currentUser
+          : null;
+      _demoMode = _authUser == null;
+    });
+  }
+
+  void _handleLogout() {
+    unawaited(_signOut());
+  }
+
+  Future<void> _signOut() async {
+    try {
+      if (Firebase.apps.isNotEmpty) {
+        await FirebaseAuth.instance.signOut();
+      }
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('FlashDrop sign-out error: $error');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _authUser = null;
+      _demoMode = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasSession = _authUser != null || _demoMode;
+    return MaterialApp(
+      title: 'FlashDrop',
+      debugShowCheckedModeBanner: false,
+      theme: buildFlashDropTheme(),
+      home: _showSplash
+          ? StartupSplash(
+              onFinished: () {
+                if (mounted) setState(() => _showSplash = false);
+              },
+            )
+          : !hasSession
+          ? LoginPage(
+              onContinue: _onAuthenticated,
+              onExploreDemo: _onExploreDemo,
+            )
+          : Hub(
+              key: ValueKey<String>(_authUser?.uid ?? 'guest-demo'),
+              initialRole: 'Customer',
+              uid: _authUser?.uid,
+              isGuestDemo: _demoMode && _authUser == null,
+              onLogout: _handleLogout,
+            ),
+    );
+  }
 }
 
 class StartupSplash extends StatefulWidget {
   const StartupSplash({super.key, required this.onFinished});
+
   final VoidCallback onFinished;
+
   @override
   State<StartupSplash> createState() => _StartupSplashState();
 }
@@ -413,6 +563,9 @@ class _StartupSplashState extends State<StartupSplash>
     with SingleTickerProviderStateMixin {
   late final AnimationController controller;
   late final Animation<double> entrance;
+  bool _started = false;
+  bool _finished = false;
+
   @override
   void initState() {
     super.initState();
@@ -422,12 +575,32 @@ class _StartupSplashState extends State<StartupSplash>
     );
     entrance = CurvedAnimation(
       parent: controller,
-      curve: const Interval(0, .55, curve: Curves.easeOutBack),
+      curve: const Interval(0, 0.55, curve: Curves.easeOutBack),
     );
     controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) widget.onFinished();
+      if (status == AnimationStatus.completed) {
+        _complete();
+      }
     });
-    controller.forward();
+  }
+
+  void _complete() {
+    if (_finished || !mounted) return;
+    _finished = true;
+    widget.onFinished();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.value = 1.0;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _complete());
+    } else {
+      controller.forward();
+    }
   }
 
   @override
@@ -437,154 +610,483 @@ class _StartupSplashState extends State<StartupSplash>
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: bg,
-    body: Center(
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, child) => Opacity(
-          opacity: Curves.easeIn.transform(
-            (controller.value * 3).clamp(0.0, 1.0),
-          ),
-          child: Transform.translate(
-            offset: Offset(0, 35 * (1 - entrance.value)),
-            child: Transform.scale(
-              scale: .72 + .28 * entrance.value,
-              child: child,
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: Center(
+        child: AnimatedBuilder(
+          animation: controller,
+          builder: (context, child) => Opacity(
+            opacity: Curves.easeIn.transform(
+              (controller.value * 3).clamp(0.0, 1.0),
             ),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                color: lime,
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: [
-                  BoxShadow(
-                    color: lime.withValues(alpha: .22),
-                    blurRadius: 36,
-                    spreadRadius: 4,
-                  ),
-                ],
-              ),
-              child: const Icon(Icons.bolt_rounded, size: 58, color: bg),
-            ),
-            const SizedBox(height: 22),
-            const Text(
-              'FLASHDROP',
-              style: TextStyle(
-                fontSize: 29,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 5,
+            child: Transform.translate(
+              offset: Offset(0, 35 * (1 - entrance.value)),
+              child: Transform.scale(
+                scale: 0.72 + 0.28 * entrance.value,
+                child: child,
               ),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'Shop local. Save together.',
-              style: TextStyle(color: muted, fontSize: 14, letterSpacing: .5),
-            ),
-          ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 88,
+                height: 88,
+                decoration: BoxDecoration(
+                  color: AppColors.lime,
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.lime.withValues(alpha: 0.22),
+                      blurRadius: 36,
+                      spreadRadius: 4,
+                    ),
+                  ],
+                ),
+                child: const Icon(
+                  Icons.bolt_rounded,
+                  size: 58,
+                  color: AppColors.bg,
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text(
+                'FLASHDROP',
+                style: TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 5,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Shop local. Save together.',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 14,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class Hub extends StatefulWidget {
+  const Hub({
+    super.key,
+    required this.initialRole,
+    required this.onLogout,
+    this.uid,
+    this.isGuestDemo = false,
+  });
+
   final String initialRole;
   final VoidCallback onLogout;
-  const Hub({super.key, required this.initialRole, required this.onLogout});
+  final String? uid;
+  final bool isGuestDemo;
+
   @override
   State<Hub> createState() => _HubState();
 }
 
 class _HubState extends State<Hub> {
-  int tab = 0, group = 18;
-  final demoOrders = <Map<String, dynamic>>[];
-  late String role;
-  bool joined = false;
+  int tab = 0;
+  final List<Map<String, dynamic>> demoOrders = <Map<String, dynamic>>[];
+  late final CartController _cart;
+  RoleSessionController? _roleController;
+  AppRole _selectedRole = AppRole.customer;
+  late String guestRole;
+
+  String get _effectiveUid {
+    final explicit = widget.uid?.trim() ?? '';
+    if (explicit.isNotEmpty) return explicit;
+    if (!widget.isGuestDemo && Firebase.apps.isNotEmpty) {
+      return FirebaseAuth.instance.currentUser?.uid ?? '';
+    }
+    return '';
+  }
+
+  bool get _isAuthenticated => !widget.isGuestDemo && _effectiveUid.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
-    role = widget.initialRole;
+    _cart = CartController();
+    guestRole = widget.initialRole;
+    if (_isAuthenticated) {
+      _roleController = RoleSessionController(
+        _effectiveUid,
+        enabled: pilotSandbox || _isAuthenticated,
+      )..addListener(_onRoleSessionChanged);
+    }
   }
 
-  void note(String s) => ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(s),
-      backgroundColor: card,
-      behavior: SnackBarBehavior.floating,
-    ),
-  );
   @override
-  Widget build(BuildContext c) {
-    final pages = role == 'Customer'
-        ? [
-            (pilotSandbox ||
-                    (Firebase.apps.isNotEmpty &&
-                        FirebaseAuth.instance.currentUser != null))
-                ? PilotCatalog(
-                    useSandbox: pilotSandbox,
-                    openGroups: () => setState(() => tab = 1),
-                    openOrders: () => setState(() => tab = 2),
-                  )
-                : CustomerShop(
-                    onPreviewSaved: (order) {
-                      setState(() {
-                        if (Firebase.apps.isEmpty ||
-                            FirebaseAuth.instance.currentUser == null) {
-                          demoOrders.insert(0, order);
-                        }
-                        tab = 2;
-                      });
-                    },
-                  ),
-            _groups(),
+  void dispose() {
+    _roleController?.removeListener(_onRoleSessionChanged);
+    _roleController?.dispose();
+    _cart.dispose();
+    super.dispose();
+  }
+
+  void _onRoleSessionChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _selectRole(AppRole role) {
+    final controller = _roleController;
+    setState(() {
+      _selectedRole = role;
+      if (role == AppRole.customer) {
+        tab = 0;
+      }
+    });
+    if (controller != null && controller.session.hasRole(role)) {
+      controller.setActiveRole(role);
+    }
+  }
+
+  void _returnToShop() {
+    setState(() {
+      _selectedRole = AppRole.customer;
+      tab = 0;
+    });
+  }
+
+  String? _statusForRole(RoleSession session, AppRole role) {
+    switch (role) {
+      case AppRole.customer:
+        return null;
+      case AppRole.merchant:
+        return session.merchantStatus;
+      case AppRole.picker:
+        return session.pickerStatus;
+      case AppRole.rider:
+        return session.riderStatus;
+      case AppRole.support:
+        return session.isSupport ? 'active' : 'revoked';
+      case AppRole.admin:
+        return session.isAdmin ? 'active' : 'revoked';
+    }
+  }
+
+  void note(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isAuthenticated && _roleController != null) {
+      return _buildAuthenticatedHub(_roleController!.session);
+    }
+    return _buildGuestDemoHub();
+  }
+
+  Widget _buildAuthenticatedHub(RoleSession session) {
+    final hasAccess =
+        _selectedRole == AppRole.customer || session.hasRole(_selectedRole);
+    final switcherRole = hasAccess ? _selectedRole : AppRole.customer;
+    final showSwitcher = session.availableRoles.length > 1;
+
+    if (!hasAccess) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _roleHeader(_selectedRole),
+              if (showSwitcher)
+                RoleSwitcherStrip(
+                  session: session,
+                  activeRole: switcherRole,
+                  onSelected: _selectRole,
+                ),
+              Expanded(
+                child: RoleAccessDeniedView(
+                  role: _selectedRole,
+                  status: _statusForRole(session, _selectedRole),
+                  onReturnToShop: _returnToShop,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_selectedRole != AppRole.customer) {
+      final Widget studioWidget = switch (_selectedRole) {
+        AppRole.merchant => const MerchantStudio(embedded: true),
+        AppRole.picker => PickerStudio(
+          merchantId: session.pickerMerchantId ?? '',
+          embedded: true,
+        ),
+        AppRole.rider => const RiderStudio(embedded: true),
+        AppRole.support => SupportConsole(
+          embedded: true,
+          isAdmin: session.isAdmin,
+        ),
+        AppRole.admin => const AdminStudio(embedded: true),
+        AppRole.customer => const SizedBox.shrink(),
+      };
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _roleHeader(_selectedRole),
+              if (showSwitcher)
+                RoleSwitcherStrip(
+                  session: session,
+                  activeRole: _selectedRole,
+                  onSelected: _selectRole,
+                ),
+              Expanded(child: studioWidget),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final pages = <Widget>[
+      PilotCatalog(
+        useSandbox: pilotSandbox,
+        cart: _cart,
+        onOpenGroups: () => setState(() => tab = 1),
+        onOpenOrders: () => setState(() => tab = 2),
+      ),
+      shell(
+        over: 'Community shopping',
+        title: 'Group buys',
+        child: pilotSandbox
+            ? PilotGroupPage(onOpenOrders: () => setState(() => tab = 2))
+            : const GroupPage(),
+      ),
+      shell(
+        over: 'Your orders',
+        title: 'Orders',
+        child: PilotOrdersPage(useSandbox: pilotSandbox, cart: _cart),
+      ),
+      shell(
+        over: 'Your account',
+        title: 'Profile & address',
+        child: AccountPage(
+          useSandbox: pilotSandbox,
+          onLogout: widget.onLogout,
+          onOpenOrders: () => setState(() => tab = 2),
+          roleSession: session,
+          onSelectRole: _selectRole,
+        ),
+      ),
+    ];
+
+    final activeTab = tab.clamp(0, pages.length - 1);
+
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (showSwitcher)
+              RoleSwitcherStrip(
+                session: session,
+                activeRole: AppRole.customer,
+                onSelected: _selectRole,
+              ),
+            Expanded(
+              child: IndexedStack(index: activeTab, children: pages),
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: _cart,
+        builder: (context, _) {
+          final count = _cart.count;
+          return NavigationBar(
+            selectedIndex: activeTab,
+            onDestinationSelected: (index) => setState(() => tab = index),
+            destinations: [
+              NavigationDestination(
+                icon: Badge.count(
+                  count: count,
+                  isLabelVisible: count > 0,
+                  backgroundColor: AppColors.lime,
+                  textColor: AppColors.bg,
+                  child: const Icon(Icons.storefront_outlined),
+                ),
+                selectedIcon: Badge.count(
+                  count: count,
+                  isLabelVisible: count > 0,
+                  backgroundColor: AppColors.lime,
+                  textColor: AppColors.bg,
+                  child: const Icon(Icons.storefront),
+                ),
+                label: 'Shop',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.groups_outlined),
+                selectedIcon: Icon(Icons.groups),
+                label: 'Groups',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.receipt_long_outlined),
+                selectedIcon: Icon(Icons.receipt_long),
+                label: 'Orders',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.person_outline),
+                selectedIcon: Icon(Icons.person),
+                label: 'Account',
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildGuestDemoHub() {
+    final bool isCustomer = guestRole == 'Customer';
+    final List<Widget> pages = isCustomer
+        ? <Widget>[
+            CustomerShop(
+              onPreviewSaved: (order) {
+                setState(() {
+                  demoOrders.insert(0, order);
+                  tab = 2;
+                });
+              },
+            ),
+            shell(
+              over: 'Community shopping',
+              title: 'Group buys',
+              child: EmptyStateCard(
+                icon: Icons.groups_outlined,
+                title: 'Sign in to join group buys',
+                subtitle:
+                    'Group buys reserve live stock and coordinate pricing across neighbours. Sign in to create or join a shared drop.',
+                action: FilledButton(
+                  onPressed: widget.onLogout,
+                  child: const Text('Go to sign in'),
+                ),
+              ),
+            ),
             shell(
               over: 'Your orders',
               title: 'Orders',
-              child:
-                  (pilotSandbox ||
-                      (Firebase.apps.isNotEmpty &&
-                          FirebaseAuth.instance.currentUser != null))
-                  ? const PilotOrdersPage(useSandbox: pilotSandbox)
-                  : OrdersPage(demoOrders: demoOrders),
+              child: OrdersPage(demoOrders: demoOrders),
             ),
-            _profile(),
+            _demoProfile(),
           ]
-        : role == 'Merchant'
-        ? [_merchant(), _orders(), _merchant(), _profile()]
-        : [_rider(), _orders(), _rider(), _profile()];
-    final labels = role == 'Customer'
-        ? const [
-            ('Shop', Icons.storefront_outlined),
-            ('Groups', Icons.groups_outlined),
-            ('Orders', Icons.receipt_long_outlined),
-            ('Profile', Icons.person_outline),
+        : guestRole == 'Merchant'
+        ? <Widget>[_merchant(), _orders(), _demoProfile()]
+        : <Widget>[_rider(), _orders(), _demoProfile()];
+
+    final List<NavigationDestination> destinations = isCustomer
+        ? const <NavigationDestination>[
+            NavigationDestination(
+              icon: Icon(Icons.storefront_outlined),
+              selectedIcon: Icon(Icons.storefront),
+              label: 'Shop',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.groups_outlined),
+              selectedIcon: Icon(Icons.groups),
+              label: 'Groups',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long),
+              label: 'Orders',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Account',
+            ),
           ]
-        : const [
-            ('Dashboard', Icons.grid_view_outlined),
-            ('Orders', Icons.receipt_long_outlined),
-            ('Activity', Icons.local_shipping_outlined),
-            ('Profile', Icons.person_outline),
+        : const <NavigationDestination>[
+            NavigationDestination(
+              icon: Icon(Icons.grid_view_outlined),
+              selectedIcon: Icon(Icons.grid_view),
+              label: 'Dashboard',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long),
+              label: 'Orders',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.person_outline),
+              selectedIcon: Icon(Icons.person),
+              label: 'Account',
+            ),
           ];
+
+    final activeTab = tab.clamp(0, pages.length - 1);
+
     return Scaffold(
       body: SafeArea(
-        child: IndexedStack(key: ValueKey(role), index: tab, children: pages),
+        child: IndexedStack(
+          key: ValueKey<String>(guestRole),
+          index: activeTab,
+          children: pages,
+        ),
       ),
       bottomNavigationBar: NavigationBar(
-        height: 70,
-        backgroundColor: const Color(0xff171a18),
-        indicatorColor: const Color(0xff343c27),
-        selectedIndex: tab,
-        onDestinationSelected: (x) => setState(() => tab = x),
-        destinations: labels
-            .map((x) => NavigationDestination(icon: Icon(x.$2), label: x.$1))
-            .toList(),
+        selectedIndex: activeTab,
+        onDestinationSelected: (index) => setState(() => tab = index),
+        destinations: destinations,
+      ),
+    );
+  }
+
+  Widget _roleHeader(AppRole activeRole) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 10, 8),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          const Logo(),
+          const SizedBox(width: 9),
+          const Text(
+            'FLASHDROP',
+            style: TextStyle(
+              letterSpacing: 2.0,
+              fontWeight: FontWeight.w900,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(width: 10),
+          StatusPill(
+            label: activeRole.label,
+            color: activeRole.color,
+            icon: activeRole.icon,
+          ),
+          const Spacer(),
+          IconButton(
+            tooltip: 'Account',
+            onPressed: () => setState(() {
+              _selectedRole = AppRole.customer;
+              tab = 3;
+            }),
+            icon: const Icon(Icons.person_outline),
+          ),
+        ],
       ),
     );
   }
@@ -594,924 +1096,554 @@ class _HubState extends State<Hub> {
     String? over,
     String? title,
     Widget? end,
-  }) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Logo(),
-            const SizedBox(width: 9),
-            const Text(
-              'FLASHDROP',
-              style: TextStyle(
-                letterSpacing: 2.2,
-                fontWeight: FontWeight.w900,
-                fontSize: 14,
-              ),
-            ),
-            const Spacer(),
-            if (end case final Widget widget) widget,
-          ],
-        ),
-        if (over != null) ...[
-          const SizedBox(height: 22),
-          Text(
-            over.toUpperCase(),
-            style: const TextStyle(
-              color: lime,
-              letterSpacing: 1.4,
-              fontSize: 11,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-        if (title != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 29,
-              fontWeight: FontWeight.w900,
-              height: 1.05,
-            ),
-          ),
-        ],
-        const SizedBox(height: 17),
-        Expanded(child: child),
-      ],
-    ),
-  );
-  // Retained until the merchant-backed catalogue replaces sample inventory.
-  // ignore: unused_element
-  Widget _shop() => shell(
-    end: IconButton(
-      onPressed: () => note('You’re all caught up.'),
-      icon: const Icon(Icons.notifications_none),
-    ),
-    child: ListView(
-      children: [
-        const Text(
-          'Good evening, Aisha',
-          style: TextStyle(color: muted, fontSize: 16),
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'What are we dropping today?',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 17),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 15),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const TextField(
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              icon: Icon(Icons.search, color: muted),
-              hintText: 'Search local stores and essentials',
-              hintStyle: TextStyle(color: muted),
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
-        _flash(),
-        const SizedBox(height: 23),
-        const Text(
-          'Popular near you',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 11),
-        SizedBox(
-          height: 205,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: const [
-              Product(
-                '☕',
-                'Cold brew kit',
-                'Juniper Coffee',
-                '₹289',
-                Color(0xff72543d),
-              ),
-              SizedBox(width: 12),
-              Product(
-                '🍜',
-                'Miso ramen',
-                'Kumo Kitchen',
-                '₹379',
-                Color(0xff553d66),
-              ),
-              SizedBox(width: 12),
-              Product(
-                '🥬',
-                'Market greens',
-                'Earth Basket',
-                '₹199',
-                Color(0xff37594b),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        const Text(
-          'Drop categories',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: ['Groceries', 'Meals', 'Daily care', 'Gifts']
-              .map(
-                (e) => Chip(
-                  label: Text(e),
-                  backgroundColor: card,
-                  side: BorderSide.none,
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    ),
-  );
-  Widget _flash() => Container(
-    padding: const EdgeInsets.all(20),
-    decoration: BoxDecoration(
-      gradient: const LinearGradient(
-        colors: [Color(0xffb8eb28), Color(0xffdfff62)],
-      ),
-      borderRadius: BorderRadius.circular(24),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(Icons.bolt, color: bg),
-            const SizedBox(width: 5),
-            const Text(
-              'GROUP BUY DEMO',
-              style: TextStyle(
-                color: bg,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1.2,
-              ),
-            ),
-            const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Text(
-                '08:42',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        const Text(
-          'The more we buy,\nthe less we pay.',
-          style: TextStyle(
-            color: bg,
-            fontSize: 25,
-            fontWeight: FontWeight.w900,
-            height: 1,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Text(
-          '$group neighbors are building today’s drop',
-          style: const TextStyle(
-            color: Color(0xff414820),
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 15),
-        FilledButton(
-          onPressed: () => setState(() => tab = 1),
-          style: FilledButton.styleFrom(
-            backgroundColor: bg,
-            foregroundColor: Colors.white,
-          ),
-          child: const Text('Join the group buy  →'),
-        ),
-      ],
-    ),
-  );
-  Widget _groups() => shell(
-    over: 'Community shopping',
-    title: 'Group buys',
-    child: Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null
-        ? (pilotSandbox ? const PilotGroupPage() : const GroupPage())
-        : const Center(
-            child: Text('Sign in to create and join shared groups.'),
-          ),
-  );
-  // ignore: unused_element
-  Widget deal(
-    String name,
-    String store,
-    String save,
-    int now,
-    int total,
-    String emoji,
-  ) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(20),
-      ),
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xff324134),
-                  borderRadius: BorderRadius.circular(15),
+              const Logo(),
+              const SizedBox(width: 9),
+              const Text(
+                'FLASHDROP',
+                style: TextStyle(
+                  letterSpacing: 2.2,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 14,
                 ),
-                child: Text(emoji, style: const TextStyle(fontSize: 26)),
               ),
-              const SizedBox(width: 12),
+              const Spacer(),
+              if (end case final Widget widget) widget,
+            ],
+          ),
+          if (over != null) ...[
+            const SizedBox(height: 22),
+            Text(
+              over.toUpperCase(),
+              style: const TextStyle(
+                color: AppColors.lime,
+                letterSpacing: 1.4,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+          if (title != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              title,
+              style: const TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                height: 1.06,
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Expanded(child: child),
+        ],
+      ),
+    );
+  }
+
+  Widget _orders() {
+    final bool isMerchant = guestRole == 'Merchant';
+    return shell(
+      over: isMerchant ? 'Order desk' : 'Delivery queue',
+      title: isMerchant ? '24 orders to dispatch' : '8 deliveries today',
+      end: const StatusPill(
+        label: 'Preview mockup',
+        color: AppColors.amber,
+        icon: Icons.visibility_outlined,
+      ),
+      child: ListView(
+        children: [
+          for (final entry in const <String>[
+            'FreshLand · #FD-2081',
+            'Juniper Coffee · #FD-2087',
+            'Little Leaf · #FD-2090',
+          ])
+            Container(
+              margin: const EdgeInsets.only(bottom: 11),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.receipt_long, color: AppColors.lime),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      entry,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  Text(
+                    'Ready',
+                    style: TextStyle(
+                      color: isMerchant ? AppColors.coral : AppColors.lime,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _merchant() {
+    return shell(
+      over: 'Merchant studio',
+      title: 'Good business looks fast.',
+      end: _guestRoleMenu(),
+      child: ListView(
+        children: [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: StatusPill(
+              label: 'Preview mockup — static sample metrics',
+              color: AppColors.amber,
+              icon: Icons.visibility_outlined,
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
+              Expanded(
+                child: KpiTile(
+                  label: 'Today’s sales',
+                  value: '₹18,640',
+                  icon: Icons.trending_up,
+                ),
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: KpiTile(
+                  label: 'Open orders',
+                  value: '24',
+                  icon: Icons.inventory_2_outlined,
+                  accent: AppColors.amber,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            'Live group campaigns',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 11),
+          Container(
+            padding: const EdgeInsets.all(17),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Weekly pantry restock',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  '18 shoppers · closes in 08:42',
+                  style: TextStyle(color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: const LinearProgressIndicator(
+                    value: 0.6,
+                    minHeight: 9,
+                    color: AppColors.lime,
+                    backgroundColor: AppColors.cardElevated,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    const Text(
+                      '₹4,210 projected',
+                      style: TextStyle(
+                        color: AppColors.lime,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () =>
+                          note('Preview mockup only. Sign in for live studio.'),
+                      child: const Text('Manage'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: () =>
+                note('Preview mockup only. Sign in as a merchant to create drops.'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            icon: const Icon(Icons.add),
+            label: const Text('Create group campaign'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rider() {
+    return shell(
+      over: 'Rider control',
+      title: 'Your route is ready.',
+      end: _guestRoleMenu(),
+      child: ListView(
+        children: [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: StatusPill(
+              label: 'Preview mockup — static route sample',
+              color: AppColors.amber,
+              icon: Icons.visibility_outlined,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: const Row(
+              children: [
+                CircleAvatar(
+                  radius: 25,
+                  backgroundColor: AppColors.lime,
+                  child: Icon(Icons.bolt, color: AppColors.bg),
+                ),
+                SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'You’re online',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      Text(
+                        'High demand in Koramangala',
+                        style: TextStyle(color: AppColors.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: true,
+                  onChanged: null,
+                  activeThumbColor: AppColors.lime,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            'Next delivery',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 11),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.lime.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(
+                  children: [
+                    Icon(Icons.route, color: AppColors.lime),
+                    SizedBox(width: 7),
+                    Text(
+                      '2.4 km · ₹82',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                    Spacer(),
+                    Text(
+                      '08 min',
+                      style: TextStyle(
+                        color: AppColors.lime,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'PICK UP FROM',
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const Text(
+                  'FreshLand Market',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 11),
+                  child: Divider(),
+                ),
+                const Text(
+                  'DELIVER TO',
+                  style: TextStyle(
+                    color: AppColors.textMuted,
+                    fontSize: 11,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const Text(
+                  'Aisha · 2nd Cross, 5th Block',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 17),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () =>
+                        note('Preview mockup only. Sign in as a rider for dispatch.'),
+                    child: const Text('Start pickup'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _demoProfile() {
+    return shell(
+      over: 'Account',
+      title: 'Demo workspace',
+      end: _guestRoleMenu(),
+      child: ListView(
+        children: [
+          const Row(
+            children: [
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: AppColors.lime,
+                child: Text(
+                  'G',
+                  style: TextStyle(
+                    color: AppColors.bg,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      name,
-                      style: const TextStyle(
-                        fontSize: 17,
+                      'Guest demo',
+                      style: TextStyle(
+                        fontSize: 22,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
-                    Text(store, style: const TextStyle(color: muted)),
+                    SizedBox(height: 2),
+                    Text(
+                      'Sign in to use saved places, live drops, and verified workspaces.',
+                      style: TextStyle(
+                        color: AppColors.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
                   ],
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          for (final item in const <String>[
+            'Saved places',
+            'Payment & rewards',
+            'Help centre',
+            'App settings',
+          ])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.arrow_outward),
+              title: Text(
+                item,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              trailing: const Icon(
+                Icons.chevron_right,
+                color: AppColors.textMuted,
+              ),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: Text(item),
+                  content: const Text(
+                    'This guest screen cannot save account information. Sign in to the local demo account to use saved addresses and support.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('Not now'),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.pop(dialog);
+                        widget.onLogout();
+                      },
+                      child: const Text('Go to sign in'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+          const Row(
+            children: [
               Text(
-                save,
-                style: const TextStyle(
-                  color: lime,
+                'PREVIEW MOCKUP',
+                style: TextStyle(
+                  color: AppColors.textMuted,
+                  letterSpacing: 1.2,
+                  fontSize: 11,
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              SizedBox(width: 8),
+              StatusPill(
+                label: 'UI preview only',
+                color: AppColors.amber,
+              ),
             ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'These tabs preview sample screens only. Real customer, merchant, picker, rider, support, and admin roles require server-verified accounts.',
+            style: TextStyle(
+              color: AppColors.textSubtle,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SegmentedButton<String>(
+            segments: const <ButtonSegment<String>>[
+              ButtonSegment<String>(value: 'Customer', label: Text('Shop')),
+              ButtonSegment<String>(value: 'Merchant', label: Text('Sell')),
+              ButtonSegment<String>(value: 'Rider', label: Text('Ride')),
+            ],
+            selected: <String>{guestRole},
+            onSelectionChanged: (selection) => setState(() {
+              guestRole = selection.first;
+              tab = 0;
+            }),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: widget.onLogout,
+            icon: const Icon(Icons.logout),
+            label: const Text('Sign out'),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: now / total,
-                    minHeight: 8,
-                    color: lime,
-                    backgroundColor: const Color(0xff2a2e2b),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Text(
-                '$now/$total',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          if (name.startsWith('Weekly')) ...[
-            const SizedBox(height: 13),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                onPressed: () {
-                  setState(() {
-                    joined = !joined;
-                    group += joined ? 1 : -1;
-                  });
-                  note(
-                    joined
-                        ? 'You’re in! Your group price is locked.'
-                        : 'You left the group buy.',
-                  );
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: joined ? const Color(0xff303530) : lime,
-                  foregroundColor: joined ? Colors.white : bg,
-                ),
-                child: Text(
-                  joined ? 'Joined · Price locked' : 'Join this drop',
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
-  // ignore: unused_element
-  Widget _track() => shell(
-    over: 'Your drop',
-    title: 'Tracking order',
-    child: ListView(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(19),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(23),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.bolt, color: lime),
-                  SizedBox(width: 7),
-                  Text(
-                    'ORDER #FD-2081',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  Spacer(),
-                  Text('₹842', style: TextStyle(fontWeight: FontWeight.w800)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Your group drop is on the move.',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 3),
-              const Text(
-                'ETA 7:18 PM · 12 minutes away',
-                style: TextStyle(color: muted),
-              ),
-              const SizedBox(height: 19),
-              Container(
-                height: 135,
-                decoration: BoxDecoration(
-                  color: const Color(0xff28312c),
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                child: const Stack(
-                  children: [
-                    Positioned(
-                      left: 35,
-                      top: 64,
-                      right: 33,
-                      child: Divider(color: lime, thickness: 4),
-                    ),
-                    Positioned(
-                      left: 27,
-                      top: 47,
-                      child: MapDot(icon: Icons.store),
-                    ),
-                    Positioned(
-                      right: 25,
-                      top: 47,
-                      child: MapDot(icon: Icons.home),
-                    ),
-                    Positioned(
-                      left: 145,
-                      top: 44,
-                      child: Text('🛵', style: TextStyle(fontSize: 30)),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              const Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: coral,
-                    child: Text(
-                      'K',
-                      style: TextStyle(color: bg, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                  SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Karan is delivering',
-                          style: TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                        Text(
-                          '4.9 ★ · Electric scooter',
-                          style: TextStyle(color: muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chat_bubble_outline),
-                  SizedBox(width: 17),
-                  Icon(Icons.call_outlined),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        const Text(
-          'Drop timeline',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 13),
-        ...[
-          'Group buy confirmed',
-          'Merchant packed your order',
-          'Rider collected the drop',
-          'Heading to your door',
-        ].asMap().entries.map(
-          (e) => Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Row(
-              children: [
-                Icon(
-                  e.key < 3 ? Icons.check_circle : Icons.radio_button_unchecked,
-                  color: e.key < 3 ? lime : muted,
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  e.value,
-                  style: TextStyle(
-                    fontWeight: e.key < 3 ? FontWeight.w700 : FontWeight.normal,
-                    color: e.key < 3 ? Colors.white : muted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget _orders() => shell(
-    over: role == 'Merchant' ? 'Order desk' : 'Delivery queue',
-    title: role == 'Merchant' ? '24 orders to dispatch' : '8 deliveries today',
-    child: ListView(
-      children: [
-        for (final x in [
-          'FreshLand · #FD-2081',
-          'Juniper Coffee · #FD-2087',
-          'Little Leaf · #FD-2090',
-        ])
           Container(
-            margin: const EdgeInsets.only(bottom: 11),
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
-              color: card,
-              borderRadius: BorderRadius.circular(17),
+              color: AppColors.limeMuted,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: AppColors.lime.withValues(alpha: 0.25),
+              ),
             ),
-            child: Row(
+            child: const Row(
               children: [
-                const Icon(Icons.receipt_long, color: lime),
-                const SizedBox(width: 12),
+                Icon(Icons.auto_awesome, color: AppColors.lime),
+                SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    x,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
+                    'Flash AI helps signed-in shoppers build smarter baskets.',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-                ),
-                Text(
-                  'Ready',
-                  style: TextStyle(color: role == 'Merchant' ? coral : lime),
                 ),
               ],
             ),
           ),
-      ],
-    ),
-  );
-  Widget _merchant() => shell(
-    over: 'Merchant studio',
-    title: 'Good business looks fast.',
-    end: roles(),
-    child: ListView(
-      children: [
-        Row(
-          children: [
-            metric('₹18,640', 'Today’s sales', Icons.trending_up),
-            const SizedBox(width: 10),
-            metric('24', 'Open orders', Icons.inventory_2_outlined),
-          ],
-        ),
-        const SizedBox(height: 22),
-        const Text(
-          'Live group campaigns',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 11),
-        Container(
-          padding: const EdgeInsets.all(17),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Weekly pantry restock',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 7),
-              const Text(
-                '18 shoppers · closes in 08:42',
-                style: TextStyle(color: muted),
-              ),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: const LinearProgressIndicator(
-                  value: .6,
-                  minHeight: 9,
-                  color: lime,
-                  backgroundColor: Color(0xff2a2e2b),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Text(
-                    '₹4,210 projected',
-                    style: TextStyle(color: lime, fontWeight: FontWeight.bold),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => note('Campaign editor opened.'),
-                    child: const Text('Manage'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        FilledButton.icon(
-          onPressed: () => note('New flash campaign started.'),
-          style: FilledButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            backgroundColor: lime,
-            foregroundColor: bg,
-          ),
-          icon: const Icon(Icons.add),
-          label: const Text('Create group campaign'),
-        ),
-      ],
-    ),
-  );
-  Widget _rider() => shell(
-    over: 'Rider control',
-    title: 'Your route is ready.',
-    end: roles(),
-    child: ListView(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: const Row(
-            children: [
-              CircleAvatar(
-                radius: 25,
-                backgroundColor: lime,
-                child: Icon(Icons.bolt, color: bg),
-              ),
-              SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'You’re online',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      'High demand in Koramangala',
-                      style: TextStyle(color: muted),
-                    ),
-                  ],
-                ),
-              ),
-              Switch(value: true, onChanged: null, activeThumbColor: lime),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        const Text(
-          'Next delivery',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 11),
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: card,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(color: lime.withValues(alpha: .4)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Row(
-                children: [
-                  Icon(Icons.route, color: lime),
-                  SizedBox(width: 7),
-                  Text(
-                    '2.4 km · ₹82',
-                    style: TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                  Spacer(),
-                  Text('08 min', style: TextStyle(color: lime)),
-                ],
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'PICK UP FROM',
-                style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1),
-              ),
-              const Text(
-                'FreshLand Market',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 11),
-                child: Divider(color: Color(0xff303530)),
-              ),
-              const Text(
-                'DELIVER TO',
-                style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1),
-              ),
-              const Text(
-                'Aisha · 2nd Cross, 5th Block',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 17),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () =>
-                      note('Navigation started for FreshLand Market.'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: lime,
-                    foregroundColor: bg,
-                  ),
-                  child: const Text('Start pickup'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget _profile() =>
-      Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null
-      ? shell(
-          over: 'Your account',
-          title: 'Profile & address',
-          child: AccountPage(
-            useSandbox: pilotSandbox,
-            onLogout: widget.onLogout,
-            onOrders: () => setState(() => tab = 2),
-          ),
-        )
-      : _demoProfile();
-  Widget _demoProfile() => shell(
-    over: 'Account',
-    title: 'Demo workspace',
-    end: roles(),
-    child: ListView(
-      children: [
-        const CircleAvatar(
-          radius: 34,
-          backgroundColor: lime,
-          child: Text(
-            'A',
-            style: TextStyle(
-              color: bg,
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-            ),
-          ),
-        ),
-        const SizedBox(height: 11),
-        const Text(
-          'Guest demo',
-          style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900),
-        ),
-        const Text(
-          'Sign in to use saved places and account features.',
-          style: TextStyle(color: muted),
-        ),
-        const SizedBox(height: 22),
-        ...[
-          'Saved places',
-          'Payment & rewards',
-          'Help centre',
-          'App settings',
-        ].map(
-          (e) => ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.arrow_outward),
-            title: Text(e, style: const TextStyle(fontWeight: FontWeight.w700)),
-            trailing: const Icon(Icons.chevron_right, color: muted),
-            onTap: () => showDialog<void>(
-              context: context,
-              builder: (dialog) => AlertDialog(
-                title: Text(e),
-                content: const Text(
-                  'This guest screen cannot save account information. Sign in to the local demo account to use saved addresses and support.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialog),
-                    child: const Text('Not now'),
-                  ),
-                  FilledButton(
-                    onPressed: () {
-                      Navigator.pop(dialog);
-                      widget.onLogout();
-                    },
-                    child: const Text('Go to sign in'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          'SWITCH WORKSPACE',
-          style: TextStyle(color: muted, letterSpacing: 1.2, fontSize: 11),
-        ),
-        const SizedBox(height: 9),
-        SegmentedButton<String>(
-          segments: const [
-            ButtonSegment(value: 'Customer', label: Text('Shop')),
-            ButtonSegment(value: 'Merchant', label: Text('Sell')),
-            ButtonSegment(value: 'Rider', label: Text('Ride')),
-          ],
-          selected: {role},
-          onSelectionChanged: (v) => setState(() {
-            role = v.first;
-            tab = 0;
-          }),
-        ),
-        const SizedBox(height: 21),
-        OutlinedButton.icon(
-          onPressed: widget.onLogout,
-          icon: const Icon(Icons.logout),
-          label: const Text('Sign out'),
-        ),
-        const SizedBox(height: 16),
-        Container(
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(
-            color: const Color(0xff252c22),
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: const Row(
-            children: [
-              Icon(Icons.auto_awesome, color: lime),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Flash AI will soon help you build smarter baskets.',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-  Widget roles() => PopupMenuButton<String>(
-    icon: const Icon(Icons.tune),
-    color: card,
-    onSelected: (x) => setState(() {
-      role = x;
-      tab = 0;
-    }),
-    itemBuilder: (_) => const [
-      PopupMenuItem(value: 'Customer', child: Text('Customer view')),
-      PopupMenuItem(value: 'Merchant', child: Text('Merchant view')),
-      PopupMenuItem(value: 'Rider', child: Text('Delivery partner view')),
-    ],
-  );
-  Widget metric(String value, String label, IconData icon) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: card,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: lime, size: 20),
-          const SizedBox(height: 15),
-          Text(
-            value,
-            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
-          ),
-          Text(label, style: const TextStyle(color: muted, fontSize: 12)),
         ],
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _guestRoleMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'Preview mockup role',
+      icon: const Icon(Icons.tune),
+      color: AppColors.cardElevated,
+      onSelected: (selected) => setState(() {
+        guestRole = selected;
+        tab = 0;
+      }),
+      itemBuilder: (_) => const <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'Customer',
+          child: Text('Shop preview mockup'),
+        ),
+        PopupMenuItem<String>(
+          value: 'Merchant',
+          child: Text('Merchant preview mockup'),
+        ),
+        PopupMenuItem<String>(
+          value: 'Rider',
+          child: Text('Rider preview mockup'),
+        ),
+      ],
+    );
+  }
 }
 
 class Logo extends StatelessWidget {
   const Logo({super.key});
-  @override
-  Widget build(BuildContext c) => Container(
-    width: 25,
-    height: 25,
-    decoration: BoxDecoration(
-      color: lime,
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: const Icon(Icons.bolt, color: bg, size: 18),
-  );
-}
 
-class MapDot extends StatelessWidget {
-  final IconData icon;
-  const MapDot({super.key, required this.icon});
   @override
-  Widget build(BuildContext c) => Container(
-    padding: const EdgeInsets.all(7),
-    decoration: const BoxDecoration(color: lime, shape: BoxShape.circle),
-    child: Icon(icon, color: bg, size: 17),
-  );
-}
-
-class Product extends StatelessWidget {
-  final String icon, name, store, price;
-  final Color color;
-  const Product(
-    this.icon,
-    this.name,
-    this.store,
-    this.price,
-    this.color, {
-    super.key,
-  });
-  @override
-  Widget build(BuildContext c) => Container(
-    width: 158,
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: card,
-      borderRadius: BorderRadius.circular(18),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 82,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(icon, style: const TextStyle(fontSize: 38)),
-        ),
-        const Spacer(),
-        Text(name, style: const TextStyle(fontWeight: FontWeight.w900)),
-        Text(store, style: const TextStyle(color: muted, fontSize: 11)),
-        const SizedBox(height: 3),
-        Text(
-          price,
-          style: const TextStyle(color: lime, fontWeight: FontWeight.w900),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    return Container(
+      width: 25,
+      height: 25,
+      decoration: BoxDecoration(
+        color: AppColors.lime,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: const Icon(Icons.bolt, color: AppColors.bg, size: 18),
+    );
+  }
 }

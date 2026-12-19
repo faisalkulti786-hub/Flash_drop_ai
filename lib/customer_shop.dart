@@ -1,15 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/material.dart';
 
+import 'app_theme.dart';
 import 'delivery_form.dart';
-
-const _lime = Color(0xffd6ff3f),
-    _card = Color(0xff1c201e),
-    _muted = Color(0xffa6aea8);
 
 class ShopItem {
   const ShopItem(
@@ -20,6 +17,7 @@ class ShopItem {
     this.icon,
     this.color,
   );
+
   final String name, category, unit, icon;
   final int price;
   final Color color;
@@ -271,54 +269,46 @@ const shopItems = <ShopItem>[
   ),
 ];
 
-/// A local catalogue until merchant inventory and checkout are connected.
+/// A local sample catalogue used for guest preview mode.
 class CustomerShop extends StatefulWidget {
-  final ValueChanged<Map<String, dynamic>>? onPreviewSaved;
   const CustomerShop({super.key, this.onPreviewSaved});
+
+  final ValueChanged<Map<String, dynamic>>? onPreviewSaved;
+
   @override
   State<CustomerShop> createState() => _CustomerShopState();
 }
 
 class _CustomerShopState extends State<CustomerShop> {
-  final bannerController = PageController();
-  final searchController = TextEditingController();
-  final productHeadingKey = GlobalKey();
-  late final Timer bannerTimer;
-  bool checkoutBusy = false;
-  int bannerPage = 0;
-  @override
-  void initState() {
-    super.initState();
-    bannerTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-      if (bannerController.hasClients) {
-        bannerController.animateToPage(
-          (bannerPage + 1) % 3,
-          duration: const Duration(milliseconds: 500),
-          curve: Curves.easeInOut,
-        );
-      }
-    });
-  }
+  static const int _freeDeliveryThreshold = 499;
+
+  final TextEditingController _searchController = TextEditingController();
+  final GlobalKey _productHeadingKey = GlobalKey();
+  final Map<String, int> _quantities = <String, int>{};
+
+  bool _checkoutBusy = false;
+  String _query = '';
+  String _category = 'All';
 
   @override
   void dispose() {
-    bannerTimer.cancel();
-    bannerController.dispose();
-    searchController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
-  final quantities = <String, int>{};
-  String query = '', category = 'All';
-  void openBanner(int index) {
-    searchController.clear();
+  void _openBanner(int index) {
+    _searchController.clear();
     setState(() {
-      query = '';
-      category = ['Fruits & vegetables', 'Pantry', 'Dairy & breakfast'][index];
+      _query = '';
+      _category = const <String>[
+        'Fruits & vegetables',
+        'Pantry',
+        'Dairy & breakfast',
+      ][index % 3];
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final target = productHeadingKey.currentContext;
-      if (target != null) {
+      final target = _productHeadingKey.currentContext;
+      if (target != null && mounted) {
         Scrollable.ensureVisible(
           target,
           duration: const Duration(milliseconds: 450),
@@ -328,156 +318,208 @@ class _CustomerShopState extends State<CustomerShop> {
     });
   }
 
-  int get count => quantities.values.fold(0, (a, b) => a + b);
-  int get total => shopItems.fold(
-    0,
-    (subtotal, item) => subtotal + item.price * (quantities[item.name] ?? 0),
-  );
-  void change(ShopItem item, int delta) => setState(() {
-    final value = (quantities[item.name] ?? 0) + delta;
-    if (value <= 0) {
-      quantities.remove(item.name);
-    } else {
-      quantities[item.name] = value;
-    }
-  });
+  int get _count => _quantities.values.fold<int>(0, (a, b) => a + b);
 
-  Widget productImage(ShopItem item, {double? height}) {
+  int get _total => shopItems.fold<int>(
+    0,
+    (subtotal, item) => subtotal + item.price * (_quantities[item.name] ?? 0),
+  );
+
+  void _change(ShopItem item, int delta) {
+    setState(() {
+      final value = (_quantities[item.name] ?? 0) + delta;
+      if (value <= 0) {
+        _quantities.remove(item.name);
+      } else if (value <= 20) {
+        _quantities[item.name] = value;
+      }
+    });
+  }
+
+  Widget _productImage(ShopItem item, {double? height}) {
     final index = shopItems.indexOf(item);
-    return Container(
-      height: height,
-      width: double.infinity,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: item.color,
-        borderRadius: BorderRadius.circular(14),
+    final emojiFallback = Text(
+      item.icon,
+      style: TextStyle(fontSize: height != null ? 54 : 40),
+    );
+    return Semantics(
+      label: item.name,
+      image: true,
+      child: Container(
+        height: height,
+        width: double.infinity,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: item.color,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: index >= 0 && index < 16
+            ? Image.asset(
+                'assets/products/$index.png',
+                width: double.infinity,
+                height: double.infinity,
+                fit: BoxFit.cover,
+                semanticLabel: item.name,
+                errorBuilder: (_, _, _) => emojiFallback,
+              )
+            : ExcludeSemantics(child: emojiFallback),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: index < 16
-          ? Image.asset(
-              'assets/products/$index.png',
-              width: double.infinity,
-              height: double.infinity,
-              fit: BoxFit.cover,
-            )
-          : Text(item.icon, style: const TextStyle(fontSize: 54)),
     );
   }
 
-  void showProduct(ShopItem item) => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: const Color(0xff202420),
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (context, updateSheet) => SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              productImage(item, height: 190),
-              const SizedBox(height: 16),
-              Text(
-                item.category.toUpperCase(),
-                style: const TextStyle(
-                  color: _lime,
-                  fontSize: 11,
-                  letterSpacing: 1.1,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                item.name,
-                style: const TextStyle(
-                  fontSize: 25,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(item.unit, style: const TextStyle(color: _muted)),
-              const SizedBox(height: 14),
-              Text(
-                '₹${item.price}',
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Product details',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                '${item.name} · ${item.unit}\nCategory: ${item.category}',
-                style: const TextStyle(color: _muted, height: 1.5),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Sample listing. Ingredients, availability and pricing are not verified.',
-                style: TextStyle(color: _muted, fontSize: 12),
-              ),
-              const SizedBox(height: 18),
-              Row(
+  void _showProduct(ShopItem item) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, updateSheet) {
+          final qty = _quantities[item.name] ?? 0;
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  IconButton(
-                    onPressed: (quantities[item.name] ?? 0) == 0
-                        ? null
-                        : () {
-                            change(item, -1);
+                  _productImage(item, height: 190),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      StatusPill(
+                        label: item.category.toUpperCase(),
+                        color: AppColors.lime,
+                        icon: categoryIcon(item.category),
+                      ),
+                      const SizedBox(width: 8),
+                      const EtaBadge(minutes: 10),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    item.name,
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    item.unit,
+                    style: const TextStyle(color: AppColors.textMuted),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '₹${item.price}',
+                    style: const TextStyle(
+                      color: AppColors.lime,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Product details',
+                    style: TextStyle(
+                      color: AppColors.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    '${item.name} · ${item.unit}\nCategory: ${item.category}',
+                    style: const TextStyle(
+                      color: AppColors.textMuted,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Sample listing. Ingredients, availability and pricing are not verified.',
+                    style: TextStyle(
+                      color: AppColors.textSubtle,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: IconButton(
+                          onPressed: qty == 0
+                              ? null
+                              : () {
+                                  _change(item, -1);
+                                  updateSheet(() {});
+                                },
+                          icon: const Icon(Icons.remove_circle_outline_rounded),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 28,
+                        child: Text(
+                          '$qty',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: IconButton(
+                          onPressed: () {
+                            _change(item, 1);
                             updateSheet(() {});
                           },
-                    icon: const Icon(Icons.remove_circle_outline),
-                  ),
-                  Text(
-                    '${quantities[item.name] ?? 0}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  IconButton(
-                    onPressed: () {
-                      change(item, 1);
-                      updateSheet(() {});
-                    },
-                    icon: const Icon(Icons.add_circle_outline),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () {
-                        if ((quantities[item.name] ?? 0) == 0) change(item, 1);
-                        Navigator.pop(sheetContext);
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _lime,
-                        foregroundColor: Colors.black,
+                          icon: const Icon(Icons.add_circle_outline_rounded),
+                        ),
                       ),
-                      child: Text(
-                        (quantities[item.name] ?? 0) == 0
-                            ? 'Add to basket'
-                            : 'Done',
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () {
+                            if ((_quantities[item.name] ?? 0) == 0) {
+                              _change(item, 1);
+                            }
+                            Navigator.pop(sheetContext);
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.lime,
+                            foregroundColor: AppColors.bg,
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          child: Text(qty == 0 ? 'Add to basket' : 'Done'),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
-    ),
-  );
+    );
+  }
 
-  Future<void> reviewCheckout() async {
+  Future<void> _reviewCheckout() async {
     final details = await Navigator.push<DeliveryDetails>(
       context,
-      MaterialPageRoute(builder: (_) => const DeliveryForm()),
+      MaterialPageRoute<DeliveryDetails>(
+        builder: (_) => const DeliveryForm(),
+      ),
     );
     if (details == null || !mounted) return;
-    final orderTotal = total;
-    final items = count;
+    final orderTotal = _total;
+    final items = _count;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -497,7 +539,7 @@ class _CustomerShopState extends State<CustomerShop> {
         ],
       ),
     );
-    if (confirmed != true || !mounted || checkoutBusy) return;
+    if (confirmed != true || !mounted || _checkoutBusy) return;
     final order = <String, dynamic>{
       'status': 'preview',
       'recipient': details.name,
@@ -506,13 +548,13 @@ class _CustomerShopState extends State<CustomerShop> {
       'payment': details.payment,
       'total': orderTotal,
       'items': shopItems
-          .where((item) => (quantities[item.name] ?? 0) > 0)
+          .where((item) => (_quantities[item.name] ?? 0) > 0)
           .map(
-            (item) => {
+            (item) => <String, dynamic>{
               'name': item.name,
               'unit': item.unit,
               'price': item.price,
-              'quantity': quantities[item.name],
+              'quantity': _quantities[item.name],
             },
           )
           .toList(),
@@ -520,7 +562,7 @@ class _CustomerShopState extends State<CustomerShop> {
       if (details.longitude != null) 'longitude': details.longitude,
       'createdAt': FieldValue.serverTimestamp(),
     };
-    setState(() => checkoutBusy = true);
+    setState(() => _checkoutBusy = true);
     try {
       final user = Firebase.apps.isNotEmpty
           ? FirebaseAuth.instance.currentUser
@@ -533,7 +575,7 @@ class _CustomerShopState extends State<CustomerShop> {
             .add(order);
       }
       if (!mounted) return;
-      setState(() => quantities.clear());
+      setState(() => _quantities.clear());
       widget.onPreviewSaved?.call(order);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -556,144 +598,277 @@ class _CustomerShopState extends State<CustomerShop> {
         );
       }
     } finally {
-      if (mounted) setState(() => checkoutBusy = false);
+      if (mounted) setState(() => _checkoutBusy = false);
     }
   }
 
-  void showCart() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: const Color(0xff202420),
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (context, updateSheet) {
-        final selected = shopItems
-            .where((item) => (quantities[item.name] ?? 0) > 0)
-            .toList();
-        return SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              0,
-              20,
-              MediaQuery.viewInsetsOf(context).bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Your basket',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-                ),
-                const SizedBox(height: 5),
-                const Text(
-                  'Sample catalogue · prices shown for preview',
-                  style: TextStyle(color: _muted),
-                ),
-                const SizedBox(height: 16),
-                if (selected.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
-                    child: Text('Your basket is empty.'),
+  void _showCart() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, updateSheet) {
+          final selected = shopItems
+              .where((item) => (_quantities[item.name] ?? 0) > 0)
+              .toList();
+          final currentTotal = _total;
+          final gap = (_freeDeliveryThreshold - currentTotal).clamp(
+            0,
+            _freeDeliveryThreshold,
+          );
+          final progress = (currentTotal / _freeDeliveryThreshold).clamp(
+            0.0,
+            1.0,
+          );
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                MediaQuery.viewInsetsOf(context).bottom + 20,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Your basket',
+                          style: TextStyle(
+                            color: AppColors.textPrimary,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      EtaBadge(minutes: 10),
+                    ],
                   ),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: selected
-                        .map(
-                          (item) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: Text(
-                              item.icon,
-                              style: const TextStyle(fontSize: 28),
-                            ),
-                            title: Text(item.name),
-                            subtitle: Text('${item.unit} · ₹${item.price}'),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  onPressed: () {
-                                    change(item, -1);
-                                    updateSheet(() {});
-                                  },
-                                  icon: const Icon(Icons.remove_circle_outline),
-                                ),
-                                Text('${quantities[item.name]}'),
-                                IconButton(
-                                  onPressed: () {
-                                    change(item, 1);
-                                    updateSheet(() {});
-                                  },
-                                  icon: const Icon(Icons.add_circle_outline),
-                                ),
-                              ],
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Sample catalogue · prices shown for preview',
+                    style: TextStyle(color: AppColors.textMuted, fontSize: 12),
+                  ),
+                  if (selected.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: gap == 0
+                            ? AppColors.emerald.withValues(alpha: 0.12)
+                            : AppColors.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: gap == 0
+                              ? AppColors.emerald.withValues(alpha: 0.4)
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            gap == 0
+                                ? 'FREE delivery unlocked (preview)'
+                                : 'Add ₹$gap more for free delivery (preview)',
+                            style: TextStyle(
+                              color: gap == 0
+                                  ? AppColors.emerald
+                                  : AppColors.lime,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        )
-                        .toList(),
-                  ),
-                ),
-                const Divider(),
-                Row(
-                  children: [
-                    const Text(
-                      'Items total',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '₹$total',
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+                          const SizedBox(height: 7),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 6,
+                              color: gap == 0
+                                  ? AppColors.emerald
+                                  : AppColors.lime,
+                              backgroundColor: AppColors.cardElevated,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                if (selected.isNotEmpty)
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        reviewCheckout();
-                      },
-                      style: FilledButton.styleFrom(
-                        backgroundColor: _lime,
-                        foregroundColor: Colors.black,
-                        minimumSize: const Size.fromHeight(50),
+                  const SizedBox(height: 12),
+                  if (selected.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        'Your basket is empty.',
+                        style: TextStyle(color: AppColors.textMuted),
                       ),
-                      child: const Text('Review checkout'),
+                    ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: selected.map((item) {
+                        final qty = _quantities[item.name] ?? 0;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Text(
+                                item.icon,
+                                style: const TextStyle(fontSize: 28),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.name,
+                                      style: const TextStyle(
+                                        color: AppColors.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      '${item.unit} · ₹${item.price}',
+                                      style: const TextStyle(
+                                        color: AppColors.textMuted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: IconButton(
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () {
+                                        _change(item, -1);
+                                        updateSheet(() {});
+                                      },
+                                      icon: const Icon(
+                                        Icons.remove_circle_outline_rounded,
+                                        color: AppColors.lime,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 24,
+                                    child: Text(
+                                      '$qty',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: IconButton(
+                                      padding: EdgeInsets.zero,
+                                      onPressed: () {
+                                        _change(item, 1);
+                                        updateSheet(() {});
+                                      },
+                                      icon: const Icon(
+                                        Icons.add_circle_outline_rounded,
+                                        color: AppColors.lime,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Demo checkout only · no payment or delivery',
-                  style: TextStyle(color: _muted, fontSize: 12),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  const Divider(color: AppColors.border),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Text(
+                        'Items total',
+                        style: TextStyle(
+                          color: AppColors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '₹$currentTotal',
+                        style: const TextStyle(
+                          color: AppColors.lime,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  if (selected.isNotEmpty)
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          _reviewCheckout();
+                        },
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.lime,
+                          foregroundColor: AppColors.bg,
+                          minimumSize: const Size.fromHeight(50),
+                        ),
+                        child: const Text('Review checkout'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Demo checkout only · no payment or delivery',
+                    style: TextStyle(
+                      color: AppColors.textSubtle,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
-    ),
-  );
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final categories = ['All', ...shopItems.map((e) => e.category).toSet()];
+    final categories = <String>[
+      'All',
+      ...shopItems.map((e) => e.category).toSet(),
+    ];
+    final normalizedQuery = _query.toLowerCase().trim();
     final shown = shopItems
         .where(
           (item) =>
-              (category == 'All' || item.category == category) &&
-              ('${item.name} ${item.category}'.toLowerCase().contains(
-                query.toLowerCase().trim(),
-              )),
+              (_category == 'All' || item.category == _category) &&
+              '${item.name} ${item.category}'.toLowerCase().contains(
+                normalizedQuery,
+              ),
         )
         .toList();
+
     return Stack(
       children: [
         const Positioned.fill(
@@ -703,9 +878,9 @@ class _CustomerShopState extends State<CustomerShop> {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xff25352a),
-                  Color(0xff111614),
-                  Color(0xff202523),
+                  Color(0xff1d2b22),
+                  AppColors.bg,
+                  Color(0xff181e1c),
                 ],
               ),
             ),
@@ -724,10 +899,13 @@ class _CustomerShopState extends State<CustomerShop> {
                         Container(
                           padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: _lime,
+                            color: AppColors.lime,
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: const Icon(Icons.bolt, color: Colors.black),
+                          child: const Icon(
+                            Icons.bolt_rounded,
+                            color: AppColors.bg,
+                          ),
                         ),
                         const SizedBox(width: 10),
                         const Expanded(
@@ -737,6 +915,7 @@ class _CustomerShopState extends State<CustomerShop> {
                               Text(
                                 'FLASHDROP',
                                 style: TextStyle(
+                                  color: AppColors.textPrimary,
                                   fontWeight: FontWeight.w900,
                                   letterSpacing: 1.7,
                                   fontSize: 12,
@@ -744,195 +923,69 @@ class _CustomerShopState extends State<CustomerShop> {
                               ),
                               Text(
                                 'Your everyday essentials',
-                                style: TextStyle(color: _muted, fontSize: 12),
+                                style: TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 12,
+                                ),
                               ),
                             ],
                           ),
                         ),
+                        const EtaBadge(minutes: 10),
+                        const SizedBox(width: 4),
                         IconButton(
-                          onPressed: showCart,
+                          onPressed: _showCart,
                           tooltip: 'Open basket',
                           icon: Badge(
-                            isLabelVisible: count > 0,
-                            label: Text('$count'),
+                            isLabelVisible: _count > 0,
+                            label: Text('$_count'),
+                            backgroundColor: AppColors.lime,
+                            textColor: AppColors.bg,
                             child: const Icon(Icons.shopping_bag_outlined),
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 18),
                     const Text(
                       'Everything you need,\nall in one place.',
                       style: TextStyle(
+                        color: AppColors.textPrimary,
                         fontWeight: FontWeight.w900,
-                        fontSize: 29,
-                        height: 1.05,
+                        fontSize: 28,
+                        height: 1.06,
                       ),
                     ),
-                    const SizedBox(height: 15),
+                    const SizedBox(height: 14),
                     TextField(
-                      controller: searchController,
-                      onChanged: (value) => setState(() => query = value),
+                      controller: _searchController,
+                      onChanged: (value) => setState(() => _query = value),
                       decoration: InputDecoration(
                         hintText: 'Search milk, snacks, fruits…',
-                        prefixIcon: const Icon(Icons.search),
+                        prefixIcon: const Icon(Icons.search_rounded),
                         filled: true,
-                        fillColor: _card,
+                        fillColor: AppColors.card,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(color: AppColors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          borderSide: const BorderSide(
+                            color: AppColors.lime,
+                            width: 1.3,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 18),
-                    SizedBox(
-                      height: 215,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(22),
-                        child: PageView.builder(
-                          controller: bannerController,
-                          itemCount: 3,
-                          onPageChanged: (value) =>
-                              setState(() => bannerPage = value),
-                          itemBuilder: (context, index) {
-                            final headlines = [
-                              'Winter favourites',
-                              'Everyday essentials',
-                              'Fresh picks, bright days',
-                            ];
-                            final subtitles = [
-                              'Seasonal offers to explore',
-                              'Discover our sample price drops',
-                              'Stock up on the good stuff',
-                            ];
-                            return InkWell(
-                              onTap: () => openBanner(index),
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  Image.asset(
-                                    'assets/banners/seasonal.png',
-                                    fit: BoxFit.cover,
-                                  ),
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          const Color(0xff101b14)
-                                              .withValues(alpha: .97),
-                                          const Color(0xff101b14)
-                                              .withValues(alpha: .75),
-                                          Colors.transparent,
-                                        ],
-                                        stops: const [0, .48, 1],
-                                      ),
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.all(18),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          [
-                                            'SEASONAL DROP',
-                                            'PRICE DROP',
-                                            'FRESH FOR YOU',
-                                          ][index],
-                                          style: const TextStyle(
-                                            color: _lime,
-                                            letterSpacing: 1.3,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w900,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 7),
-                                        SizedBox(
-                                          width: 200,
-                                          child: Text(
-                                            headlines[index],
-                                            style: const TextStyle(
-                                              fontSize: 24,
-                                              fontWeight: FontWeight.w900,
-                                              height: 1.05,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          subtitles[index],
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 10),
-                                        const Text(
-                                          'SHOP THIS COLLECTION  →',
-                                          style: TextStyle(
-                                            color: _lime,
-                                            fontSize: 10,
-                                            letterSpacing: .5,
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 3),
-                                        const Text(
-                                          'SAMPLE PROMOTION · PREVIEW ONLY',
-                                          style: TextStyle(
-                                            color: Colors.white60,
-                                            fontSize: 8,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(
-                        3,
-                        (i) => GestureDetector(
-                          onTap: () => bannerController.animateToPage(
-                            i,
-                            duration: const Duration(milliseconds: 350),
-                            curve: Curves.easeInOut,
-                          ),
-                          behavior: HitTestBehavior.opaque,
-                          child: Padding(
-                            padding: const EdgeInsets.all(6),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 250),
-                              margin: const EdgeInsets.symmetric(horizontal: 3),
-                              width: bannerPage == i ? 20 : 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: bannerPage == i ? _lime : Colors.white30,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    _GuestBannerCarousel(onTapBanner: _openBanner),
                     const SizedBox(height: 22),
-                    const Text(
-                      'Shop by category',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
+                    const SectionHeader(title: 'Shop by category'),
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 42,
@@ -940,30 +993,44 @@ class _CustomerShopState extends State<CustomerShop> {
                         scrollDirection: Axis.horizontal,
                         itemCount: categories.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) => ChoiceChip(
-                          label: Text(categories[index]),
-                          selected: category == categories[index],
-                          onSelected: (_) =>
-                              setState(() => category = categories[index]),
-                          selectedColor: _lime,
-                          labelStyle: TextStyle(
-                            color: category == categories[index]
-                                ? Colors.black
-                                : Colors.white,
-                          ),
-                          side: BorderSide.none,
-                          backgroundColor: _card,
-                        ),
+                        itemBuilder: (context, index) {
+                          final cat = categories[index];
+                          final selected = _category == cat;
+                          return ChoiceChip(
+                            label: Text(cat),
+                            selected: selected,
+                            onSelected: (_) => setState(() => _category = cat),
+                            selectedColor: AppColors.lime,
+                            backgroundColor: AppColors.card,
+                            side: BorderSide(
+                              color: selected
+                                  ? AppColors.lime
+                                  : AppColors.border,
+                            ),
+                            labelStyle: TextStyle(
+                              color: selected
+                                  ? AppColors.bg
+                                  : AppColors.textPrimary,
+                              fontWeight: selected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(height: 22),
                     Row(
-                      key: productHeadingKey,
+                      key: _productHeadingKey,
                       children: [
                         Expanded(
                           child: Text(
-                            category == 'All' ? 'Popular essentials' : category,
+                            _category == 'All'
+                                ? 'Popular essentials'
+                                : _category,
                             style: const TextStyle(
+                              color: AppColors.textPrimary,
                               fontSize: 20,
                               fontWeight: FontWeight.w900,
                             ),
@@ -971,14 +1038,20 @@ class _CustomerShopState extends State<CustomerShop> {
                         ),
                         Text(
                           '${shown.length} items',
-                          style: const TextStyle(color: _muted),
+                          style: const TextStyle(
+                            color: AppColors.textMuted,
+                            fontSize: 13,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     const Text(
                       'Sample items · availability and prices are not live',
-                      style: TextStyle(color: _muted, fontSize: 12),
+                      style: TextStyle(
+                        color: AppColors.textSubtle,
+                        fontSize: 12,
+                      ),
                     ),
                     const SizedBox(height: 13),
                   ],
@@ -988,152 +1061,41 @@ class _CustomerShopState extends State<CustomerShop> {
             if (shown.isEmpty)
               const SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.all(30),
-                  child: Center(
-                    child: Text('No items found. Try another search.'),
+                  padding: EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                  child: EmptyStateCard(
+                    icon: Icons.search_off_rounded,
+                    title: 'No items found',
+                    subtitle: 'Try another search term or category.',
                   ),
                 ),
               )
             else
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, count > 0 ? 100 : 25),
+                padding: EdgeInsets.fromLTRB(20, 0, 20, _count > 0 ? 104 : 25),
                 sliver: SliverLayoutBuilder(
                   builder: (context, constraints) {
                     final columns = (constraints.crossAxisExtent / 175)
                         .floor()
                         .clamp(2, 5);
+                    final tileWidth =
+                        (constraints.crossAxisExtent - (columns - 1) * 10) /
+                        columns;
+                    final textScale = MediaQuery.textScalerOf(context)
+                        .scale(1.0)
+                        .clamp(1.0, 1.6);
+                    final cardHeight =
+                        (tileWidth * 0.78) + (96 * textScale) + 28;
                     return SliverGrid(
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final item = shown[index];
-                        final qty = quantities[item.name] ?? 0;
-                        final imageIndex = shopItems.indexOf(item);
-                        return InkWell(
-                          onTap: () => showProduct(item),
-                          borderRadius: BorderRadius.circular(16),
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: _card,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: Container(
-                                    width: double.infinity,
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: item.color,
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: imageIndex < 16
-                                        ? Image.asset(
-                                            'assets/products/$imageIndex.png',
-                                            width: double.infinity,
-                                            height: double.infinity,
-                                            fit: BoxFit.cover,
-                                          )
-                                        : Text(
-                                            item.icon,
-                                            style: const TextStyle(
-                                              fontSize: 40,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  item.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                Text(
-                                  item.unit,
-                                  style: const TextStyle(
-                                    color: _muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        '₹${item.price}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      ),
-                                    ),
-                                    if (qty == 0)
-                                      InkWell(
-                                        onTap: () => change(item, 1),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            border: Border.all(color: _lime),
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'ADD',
-                                            style: TextStyle(
-                                              color: _lime,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                      )
-                                    else
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          InkWell(
-                                            onTap: () => change(item, -1),
-                                            child: const Icon(
-                                              Icons.remove_circle_outline,
-                                              size: 20,
-                                              color: _lime,
-                                            ),
-                                          ),
-                                          Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                            ),
-                                            child: Text('$qty'),
-                                          ),
-                                          InkWell(
-                                            onTap: () => change(item, 1),
-                                            child: const Icon(
-                                              Icons.add_circle_outline,
-                                              size: 20,
-                                              color: _lime,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
+                        final qty = _quantities[item.name] ?? 0;
+                        return _buildItemCard(item, qty);
                       }, childCount: shown.length),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
                         crossAxisSpacing: 10,
                         mainAxisSpacing: 10,
-                        childAspectRatio: .75,
+                        mainAxisExtent: cardHeight,
                       ),
                     );
                   },
@@ -1141,33 +1103,402 @@ class _CustomerShopState extends State<CustomerShop> {
               ),
           ],
         ),
-        if (count > 0)
+        if (_count > 0)
           Positioned(
-            left: 20,
-            right: 20,
+            left: 16,
+            right: 16,
             bottom: 12,
-            child: FilledButton(
-              onPressed: showCart,
-              style: FilledButton.styleFrom(
-                backgroundColor: _lime,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.all(16),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    '$count ${count == 1 ? 'item' : 'items'} · ₹$total',
-                    style: const TextStyle(fontWeight: FontWeight.w900),
+            child: Material(
+              color: Colors.transparent,
+              child: FilledButton(
+                onPressed: _showCart,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.lime,
+                  foregroundColor: AppColors.bg,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 15,
                   ),
-                  const Spacer(),
-                  const Text(
-                    'View basket  →',
-                    style: TextStyle(fontWeight: FontWeight.w900),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
                   ),
-                ],
+                ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '$_count ${_count == 1 ? 'item' : 'items'} · ₹$_total',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Text(
+                      'View basket  →',
+                      style: TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+      ],
+    );
+  }
+
+  Widget _buildItemCard(ShopItem item, int qty) {
+    return InkWell(
+      onTap: () => _showProduct(item),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: qty > 0
+                ? AppColors.lime.withValues(alpha: 0.45)
+                : AppColors.border,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _productImage(item)),
+            const SizedBox(height: 8),
+            Text(
+              item.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+                height: 1.2,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              item.unit,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppColors.textMuted,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '₹${item.price}',
+                    style: const TextStyle(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
+                if (qty == 0)
+                  InkWell(
+                    onTap: () => _change(item, 1),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minWidth: 56,
+                        minHeight: 36,
+                      ),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.limeMuted,
+                        border: Border.all(color: AppColors.lime),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        'ADD',
+                        style: TextStyle(
+                          color: AppColors.lime,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.limeMuted,
+                      border: Border.all(color: AppColors.lime),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        InkWell(
+                          onTap: () => _change(item, -1),
+                          borderRadius: const BorderRadius.horizontal(
+                            left: Radius.circular(10),
+                          ),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 36,
+                            child: Icon(
+                              Icons.remove_rounded,
+                              size: 18,
+                              color: AppColors.lime,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '$qty',
+                          style: const TextStyle(
+                            color: AppColors.lime,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13,
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => _change(item, 1),
+                          borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(10),
+                          ),
+                          child: const SizedBox(
+                            width: 34,
+                            height: 36,
+                            child: Icon(
+                              Icons.add_rounded,
+                              size: 18,
+                              color: AppColors.lime,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GuestBannerCarousel extends StatefulWidget {
+  const _GuestBannerCarousel({required this.onTapBanner});
+
+  final ValueChanged<int> onTapBanner;
+
+  @override
+  State<_GuestBannerCarousel> createState() => _GuestBannerCarouselState();
+}
+
+class _GuestBannerCarouselState extends State<_GuestBannerCarousel> {
+  static const List<String> _eyebrows = <String>[
+    'SEASONAL DROP',
+    'PRICE DROP',
+    'FRESH FOR YOU',
+  ];
+  static const List<String> _headlines = <String>[
+    'Winter favourites',
+    'Everyday essentials',
+    'Fresh picks, bright days',
+  ];
+  static const List<String> _subtitles = <String>[
+    'Seasonal offers to explore',
+    'Discover our sample price drops',
+    'Stock up on the good stuff',
+  ];
+
+  final PageController _controller = PageController();
+  Timer? _timer;
+  int _page = 0;
+  bool _paused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || _paused || !_controller.hasClients) return;
+      _controller.animateToPage(
+        (_page + 1) % 3,
+        duration: const Duration(milliseconds: 500),
+        curve: Curves.easeInOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SizedBox(
+          height: 215,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _controller,
+                  itemCount: 3,
+                  onPageChanged: (value) => setState(() => _page = value),
+                  itemBuilder: (context, index) => InkWell(
+                    onTap: () => widget.onTapBanner(index),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          'assets/banners/seasonal.png',
+                          fit: BoxFit.cover,
+                          semanticLabel: _headlines[index],
+                          errorBuilder: (_, _, _) => const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  Color(0xff2c402f),
+                                  Color(0xff16201a),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                const Color(0xff101b14).withValues(alpha: 0.97),
+                                const Color(0xff101b14).withValues(alpha: 0.78),
+                                Colors.transparent,
+                              ],
+                              stops: const [0, 0.52, 1],
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                _eyebrows[index],
+                                style: const TextStyle(
+                                  color: AppColors.lime,
+                                  letterSpacing: 1.3,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 210),
+                                child: Text(
+                                  _headlines[index],
+                                  style: const TextStyle(
+                                    color: AppColors.textPrimary,
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1.06,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 220),
+                                child: Text(
+                                  _subtitles[index],
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'SHOP THIS COLLECTION  →',
+                                style: TextStyle(
+                                  color: AppColors.lime,
+                                  fontSize: 10,
+                                  letterSpacing: 0.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              const Text(
+                                'SAMPLE PROMOTION · PREVIEW ONLY',
+                                style: TextStyle(
+                                  color: Colors.white60,
+                                  fontSize: 8,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: IconButton.filledTonal(
+                    tooltip: _paused ? 'Resume banner' : 'Pause banner',
+                    onPressed: () => setState(() => _paused = !_paused),
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppColors.bg.withValues(alpha: 0.65),
+                      foregroundColor: AppColors.textPrimary,
+                      minimumSize: const Size(36, 36),
+                      padding: EdgeInsets.zero,
+                    ),
+                    icon: Icon(
+                      _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                      size: 18,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: List<Widget>.generate(
+            3,
+            (i) => GestureDetector(
+              onTap: () => _controller.animateToPage(
+                i,
+                duration: const Duration(milliseconds: 350),
+                curve: Curves.easeInOut,
+              ),
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: _page == i ? 20 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: _page == i ? AppColors.lime : Colors.white30,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }

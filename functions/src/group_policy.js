@@ -3,11 +3,32 @@
 // Pure policy functions: no clocks, database writes or payment side effects.
 const MAX_TARGET = 30;
 function rateLimit(current, nowMillis, max, windowMillis = 3600000) {
-  if (!Number.isSafeInteger(nowMillis) || !Number.isInteger(max) || max < 1) throw new Error('Invalid rate limit.');
-  const valid = current && Number.isSafeInteger(current.windowStartMillis) && Number.isInteger(current.count) && current.count >= 0 && nowMillis >= current.windowStartMillis && nowMillis - current.windowStartMillis < windowMillis;
-  const count = valid ? current.count : 0;
+  if (
+    !Number.isSafeInteger(nowMillis) ||
+    !Number.isInteger(max) ||
+    max < 1 ||
+    !Number.isSafeInteger(windowMillis) ||
+    windowMillis < 1
+  ) {
+    throw new Error('Invalid rate limit.');
+  }
+  const hasValidCurrent =
+    Boolean(current) &&
+    Number.isSafeInteger(current.windowStartMillis) &&
+    Number.isInteger(current.count) &&
+    current.count >= 0;
+  // Preserve the active window across backwards clock skew so attackers cannot bypass limits.
+  const withinWindow =
+    hasValidCurrent &&
+    (nowMillis >= current.windowStartMillis
+      ? nowMillis - current.windowStartMillis < windowMillis
+      : current.windowStartMillis - nowMillis <= windowMillis);
+  const count = withinWindow ? current.count : 0;
   if (count >= max) throw new Error('Too many requests. Please try again later.');
-  return {windowStartMillis:valid ? current.windowStartMillis : nowMillis,count:count + 1};
+  return {
+    windowStartMillis: withinWindow ? current.windowStartMillis : nowMillis,
+    count: count + 1,
+  };
 }
 function validateOffer({regularPricePaise, groupPricePaise, target, stock, deadlineMillis}, nowMillis) {
   if (!Number.isSafeInteger(regularPricePaise) || regularPricePaise <= 0) throw new Error('Invalid regular price.');

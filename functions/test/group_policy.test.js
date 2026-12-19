@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {rateLimit, validateOffer, joinTransition, leaveTransition, expiryTransition} = require('../src/group_policy');
+const {MAX_TARGET, rateLimit, validateOffer, joinTransition, leaveTransition, expiryTransition} = require('../src/group_policy');
 const now = 1700000000000;
 const offer = {regularPricePaise: 10000, groupPricePaise: 8000, target: 3, stock: 3, deadlineMillis: now + 60000};
 test('requires a genuine discount, sufficient stock and bounded deadline', () => {
@@ -27,4 +27,33 @@ test('rate limits are bounded and reset after the window', () => {
   const second = rateLimit(first,now+1,2);
   assert.throws(() => rateLimit(second,now+2,2));
   assert.deepEqual(rateLimit(second,now+3600000,2),{windowStartMillis:now+3600000,count:1});
+});
+test('rate limits resist backwards clock skew and validate arguments', () => {
+  assert.equal(MAX_TARGET, 30);
+  const first = rateLimit(null, now, 2, 60000);
+  const skewed = rateLimit(first, now - 60000, 2, 60000);
+  assert.deepEqual(skewed, {windowStartMillis: now, count: 2});
+  assert.throws(() => rateLimit(skewed, now - 1000, 2, 60000), /Too many requests/);
+  // Skew strictly beyond window resets safely.
+  assert.deepEqual(rateLimit(skewed, now - 60001, 2, 60000), {windowStartMillis: now - 60001, count: 1});
+  assert.deepEqual(rateLimit({windowStartMillis: 'bad', count: -1}, now, 2, 60000), {windowStartMillis: now, count: 1});
+  assert.throws(() => rateLimit(null, now, 0, 60000));
+  assert.throws(() => rateLimit(null, NaN, 2, 60000));
+  assert.throws(() => rateLimit(null, now, 2, 0));
+});
+test('additional offer, join, leave, and expiry boundary checks', () => {
+  for (const invalid of [
+    {...offer, regularPricePaise: 0},
+    {...offer, regularPricePaise: 10.5},
+    {...offer, groupPricePaise: 0},
+    {...offer, target: 1},
+    {...offer, deadlineMillis: now + 30 * 86400000 + 1},
+  ]) {
+    assert.throws(() => validateOffer(invalid, now));
+  }
+  assert.throws(() => joinTransition({status: 'open', count: 3, target: 3, deadlineMillis: now + 1}, now, false));
+  assert.throws(() => joinTransition({status: 'open', count: 1, target: 31, deadlineMillis: now + 1}, now, false));
+  assert.throws(() => leaveTransition({status: 'open', count: 0}, true));
+  assert.equal(expiryTransition({status: 'cancelled', count: 1, target: 3, deadlineMillis: now}, now), null);
+  assert.throws(() => expiryTransition({status: 'open', count: 3, target: 3, deadlineMillis: now}, now));
 });

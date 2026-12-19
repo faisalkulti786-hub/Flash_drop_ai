@@ -32,10 +32,15 @@ if [[ ! "$gemini_key" =~ ^[A-Za-z0-9_.-]+$ ]]; then
   printf 'Entry contains unsupported characters (received %s characters). Copy only the API key, not a URL or command. No file was changed.\n' "${#gemini_key}" >&2
   exit 1
 fi
+mkdir -p functions
 config_tmp=$(mktemp functions/.gemini-config.XXXXXX)
 trap 'rm -f "$config_tmp"' EXIT
-if [ -f functions/.env.local ]; then awk '!/^GEMINI_API_KEY=/' functions/.env.local > "$config_tmp"; fi
+if [ -f functions/.env.local ]; then
+  awk '!/^GEMINI_API_KEY=/{print}' functions/.env.local > "$config_tmp"
+fi
 printf 'GEMINI_API_KEY=%s\n' "$gemini_key" >> "$config_tmp"
 unset gemini_key
+chmod 600 "$config_tmp"
 mv "$config_tmp" functions/.env.local
+chmod 600 functions/.env.local
 printf 'Gemini key saved locally. Restart the Firebase emulators to load it.\n'

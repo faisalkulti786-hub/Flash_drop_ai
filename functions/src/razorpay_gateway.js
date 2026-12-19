@@ -43,6 +43,31 @@ class RazorpayTestGateway {
     if (payment.id !== paymentId || payment.order_id !== storedOrderId || payment.amount !== expectedAmountPaise || payment.currency !== 'INR' || payment.status !== 'captured') throw new Error('Payment is not captured or does not match the order.');
     return {paymentId, orderId:storedOrderId, amountPaise:expectedAmountPaise, status:'captured'};
   }
+  async createRefund({paymentId, amountPaise, notes = {}} = {}) {
+    if (!validId(paymentId, 'pay') || !Number.isSafeInteger(amountPaise) || amountPaise < 100 || amountPaise > 10000000) {
+      throw new Error('Invalid refund payment identifier or amount.');
+    }
+    const safeNotes = {};
+    if (notes && typeof notes === 'object' && !Array.isArray(notes)) {
+      for (const [key, value] of Object.entries(notes).slice(0, 15)) {
+        if (/^[A-Za-z0-9_-]{1,64}$/.test(key) && (typeof value === 'string' || typeof value === 'number')) {
+          safeNotes[key] = String(value).slice(0, 256);
+        }
+      }
+    }
+    const body = {amount: amountPaise, ...(Object.keys(safeNotes).length ? {notes: safeNotes} : {})};
+    const refund = await this.request(`/payments/${paymentId}/refund`, {method:'POST', body:JSON.stringify(body)});
+    if (!validId(refund.id, 'rfnd') || refund.payment_id !== paymentId || refund.amount !== amountPaise || refund.currency !== 'INR') {
+      throw new Error('Razorpay returned inconsistent refund details.');
+    }
+    return {
+      id: refund.id,
+      paymentId: refund.payment_id,
+      amountPaise: refund.amount,
+      currency: refund.currency,
+      status: typeof refund.status === 'string' ? refund.status : 'pending',
+    };
+  }
 }
 function gatewayFromEnvironment(env = process.env, fetchImpl = globalThis.fetch) {
   return new RazorpayTestGateway({keyId: env.RAZORPAY_TEST_KEY_ID, keySecret: env.RAZORPAY_TEST_KEY_SECRET, fetchImpl});

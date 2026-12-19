@@ -18,57 +18,200 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="FlashDrop AI — Hyperlocal group-buy and instant grocery delivery.">
+  <meta name="theme-color" content="#D6FF3F">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="flashdrop_ai">
+  <meta name="apple-mobile-web-app-title" content="FlashDrop AI">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>flashdrop_ai</title>
+  <title>FlashDrop AI</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      background-color: #0E1110;
+      margin: 0;
+      padding: 0;
+    }
+  </style>
 </head>
 <body>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script id="razorpay-checkout-js" src="https://checkout.razorpay.com/v1/checkout.js" onerror="window.__flashdropRazorpayLoadError = true;"></script>
   <script>
-    window.flashdropVoiceSearch = function () {
-      return new Promise(function(resolve, reject) {
-        const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!Speech) { reject(new Error('Speech recognition is unavailable in this browser.')); return; }
-        const recognition = new Speech();
-        recognition.lang = 'en-IN'; recognition.interimResults = false; recognition.maxAlternatives = 1;
-        let finished = false;
-        recognition.onresult = function(event) { finished = true; resolve(event.results[0][0].transcript); };
-        recognition.onerror = function() { if (!finished) { finished = true; reject(new Error('Microphone or speech recognition unavailable.')); } };
-        recognition.onend = function() { if (!finished) { finished = true; reject(new Error('No speech was recognised.')); } };
-        recognition.start();
-      });
-    };
-    window.flashdropRazorpayCheckout = function (json) {
-      const data = JSON.parse(json);
-      return new Promise(function (resolve, reject) {
-        if (!window.Razorpay || !/^rzp_test_/.test(data.keyId)) {
-          reject(new Error('Razorpay test checkout is unavailable.')); return;
-        }
-        let settled = false;
-        const checkout = new Razorpay({
-          key: data.keyId, amount: data.amountPaise, currency: 'INR',
-          order_id: data.orderId, name: 'FlashDrop demo',
-          description: 'Test payment only',
-          handler: function (response) {
-            settled = true;
-            resolve(JSON.stringify({paymentId: response.razorpay_payment_id, signature: response.razorpay_signature}));
-          },
-          modal: {ondismiss: function () { if (!settled) reject(new Error('Checkout closed.')); }}
+    (function () {
+      const RAZORPAY_SCRIPT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+      const initialScript = document.getElementById('razorpay-checkout-js');
+      if (initialScript) {
+        initialScript.addEventListener('error', function () {
+          window.__flashdropRazorpayLoadError = true;
         });
-        checkout.on('payment.failed', function () { if (!settled) { settled = true; reject(new Error('Test payment failed.')); } });
-        checkout.open();
-      });
-    };
+        initialScript.addEventListener('load', function () {
+          window.__flashdropRazorpayLoadError = false;
+        });
+      }
+
+      function ensureRazorpayLoaded() {
+        if (window.Razorpay) {
+          return Promise.resolve();
+        }
+        return new Promise(function (resolve, reject) {
+          const existing = document.getElementById('razorpay-checkout-js');
+          if (existing && !window.__flashdropRazorpayLoadError) {
+            const onLoad = function () {
+              cleanup();
+              if (window.Razorpay) {
+                resolve();
+              } else {
+                reject(new Error('Razorpay test checkout failed to initialize.'));
+              }
+            };
+            const onError = function () {
+              cleanup();
+              window.__flashdropRazorpayLoadError = true;
+              reject(new Error('Could not load Razorpay test checkout script.'));
+            };
+            const cleanup = function () {
+              existing.removeEventListener('load', onLoad);
+              existing.removeEventListener('error', onError);
+            };
+            existing.addEventListener('load', onLoad);
+            existing.addEventListener('error', onError);
+            return;
+          }
+          if (existing && existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+          }
+          const script = document.createElement('script');
+          script.id = 'razorpay-checkout-js';
+          script.src = RAZORPAY_SCRIPT_SRC;
+          script.onload = function () {
+            window.__flashdropRazorpayLoadError = false;
+            if (window.Razorpay) {
+              resolve();
+            } else {
+              reject(new Error('Razorpay test checkout failed to initialize.'));
+            }
+          };
+          script.onerror = function () {
+            window.__flashdropRazorpayLoadError = true;
+            reject(new Error('Could not load Razorpay test checkout script.'));
+          };
+          document.body.appendChild(script);
+        });
+      }
+
+      window.flashdropVoiceSearch = function () {
+        return new Promise(function (resolve, reject) {
+          const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!Speech) {
+            reject(new Error('Speech recognition is unavailable in this browser.'));
+            return;
+          }
+          const recognition = new Speech();
+          recognition.lang = 'en-IN';
+          recognition.interimResults = false;
+          recognition.maxAlternatives = 1;
+          let finished = false;
+          const finish = function (fn, value) {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            fn(value);
+          };
+          const timer = setTimeout(function () {
+            try {
+              recognition.abort();
+            } catch (_) {
+              // Ignore abort errors on timeout.
+            }
+            finish(reject, new Error('Voice search timed out. Please try again.'));
+          }, 12000);
+          recognition.onresult = function (event) {
+            const transcript = String(event?.results?.[0]?.[0]?.transcript ?? '').trim();
+            if (!transcript) {
+              finish(reject, new Error('No speech was recognised.'));
+              return;
+            }
+            finish(resolve, transcript);
+          };
+          recognition.onerror = function (event) {
+            const code = event && event.error ? String(event.error) : '';
+            const message = code === 'not-allowed' || code === 'service-not-allowed'
+              ? 'Microphone permission was denied.'
+              : 'Microphone or speech recognition unavailable.';
+            finish(reject, new Error(message));
+          };
+          recognition.onend = function () {
+            finish(reject, new Error('No speech was recognised.'));
+          };
+          try {
+            recognition.start();
+          } catch (_) {
+            finish(reject, new Error('Could not start voice search.'));
+          }
+        });
+      };
+
+      window.flashdropRazorpayCheckout = function (json) {
+        let data;
+        try {
+          data = JSON.parse(json);
+        } catch (_) {
+          return Promise.reject(new Error('Invalid checkout payload.'));
+        }
+        if (!data || typeof data.keyId !== 'string' || !/^rzp_test_[A-Za-z0-9]+$/.test(data.keyId)) {
+          return Promise.reject(new Error('Razorpay test checkout is unavailable.'));
+        }
+        return ensureRazorpayLoaded().then(function () {
+          return new Promise(function (resolve, reject) {
+            let settled = false;
+            let lastError = null;
+            const checkout = new window.Razorpay({
+              key: data.keyId,
+              amount: data.amountPaise,
+              currency: 'INR',
+              order_id: data.orderId,
+              name: 'FlashDrop AI',
+              description: 'Test payment only',
+              theme: { color: '#0E1110' },
+              handler: function (response) {
+                if (settled) return;
+                settled = true;
+                resolve(JSON.stringify({
+                  paymentId: response.razorpay_payment_id,
+                  signature: response.razorpay_signature
+                }));
+              },
+              modal: {
+                ondismiss: function () {
+                  if (settled) return;
+                  settled = true;
+                  reject(new Error(lastError || 'Checkout closed.'));
+                }
+              }
+            });
+            checkout.on('payment.failed', function (response) {
+              if (settled) return;
+              const desc = response && response.error && response.error.description;
+              lastError = desc ? String(desc) : 'Test payment failed.';
+            });
+            try {
+              checkout.open();
+            } catch (_) {
+              if (!settled) {
+                settled = true;
+                reject(new Error('Could not open Razorpay test checkout.'));
+              }
+            }
+          });
+        });
+      };
+    })();
   </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
