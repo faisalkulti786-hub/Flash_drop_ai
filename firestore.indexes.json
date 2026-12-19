@@ -1,0 +1,7 @@
+{
+  "indexes": [
+    {"collectionGroup": "group_offers", "queryScope": "COLLECTION", "fields": [{"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "deadline", "order": "ASCENDING"}]},
+    {"collectionGroup": "group_checkout_drafts", "queryScope": "COLLECTION_GROUP", "fields": [{"fieldPath": "status", "order": "ASCENDING"}, {"fieldPath": "checkoutDeadline", "order": "ASCENDING"}]}
+  ],
+  "fieldOverrides": []
+}

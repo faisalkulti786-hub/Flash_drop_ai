@@ -1,0 +1,290 @@
+[
+  [
+    "Farm fresh bananas",
+    "Fruits & vegetables",
+    "6 pieces",
+    4900,
+    0,
+    "A bunch of ripe bananas for breakfast, smoothies or a quick snack."
+  ],
+  [
+    "Red delicious apples",
+    "Fruits & vegetables",
+    "4 pieces",
+    15900,
+    1,
+    "Crunchy red apples with a sweet flavour, ideal for snacking."
+  ],
+  [
+    "Fresh tomatoes",
+    "Fruits & vegetables",
+    "500 g",
+    3900,
+    2,
+    "Juicy tomatoes for salads, sauces and everyday cooking."
+  ],
+  [
+    "Full cream milk",
+    "Dairy & breakfast",
+    "1 litre",
+    6800,
+    3,
+    "Creamy full-fat milk for tea, coffee and breakfast. Keep refrigerated."
+  ],
+  [
+    "Farm fresh eggs",
+    "Dairy & breakfast",
+    "6 pieces",
+    7500,
+    4,
+    "A carton of six eggs for omelettes, baking and breakfast."
+  ],
+  [
+    "Classic bread",
+    "Dairy & breakfast",
+    "400 g",
+    4500,
+    5,
+    "Soft sliced bread for toast and sandwiches."
+  ],
+  [
+    "Potato chips",
+    "Snacks & drinks",
+    "75 g",
+    3500,
+    6,
+    "Crisp, lightly salted potato chips for a quick snack."
+  ],
+  [
+    "Cold brew coffee",
+    "Snacks & drinks",
+    "250 ml",
+    9900,
+    7,
+    "A chilled coffee drink for a refreshing break."
+  ],
+  [
+    "Orange juice",
+    "Snacks & drinks",
+    "1 litre",
+    12500,
+    8,
+    "A refreshing orange-flavoured drink to serve chilled."
+  ],
+  [
+    "Basmati rice",
+    "Pantry",
+    "1 kg",
+    16500,
+    9,
+    "Long-grain basmati rice for biryani, pulao and everyday meals."
+  ],
+  [
+    "Whole wheat atta",
+    "Pantry",
+    "1 kg",
+    6900,
+    10,
+    "Whole wheat flour for soft rotis, parathas and homemade breads."
+  ],
+  [
+    "Toor dal",
+    "Pantry",
+    "500 g",
+    9900,
+    11,
+    "Split pigeon peas for comforting dal and traditional recipes."
+  ],
+  [
+    "Hand wash",
+    "Home care",
+    "250 ml",
+    8900,
+    12,
+    "Liquid hand wash for everyday hand cleaning."
+  ],
+  [
+    "Dishwashing liquid",
+    "Home care",
+    "500 ml",
+    11000,
+    13,
+    "Liquid dish cleaner for everyday pots, plates and cutlery."
+  ],
+  [
+    "Sweet oranges",
+    "Fruits & vegetables",
+    "1 kg",
+    11900,
+    14,
+    "Bright citrus fruit for snacking, fruit bowls and juice."
+  ],
+  [
+    "Potatoes",
+    "Fruits & vegetables",
+    "1 kg",
+    4200,
+    15,
+    "Versatile potatoes for curries, roasting and homemade snacks."
+  ],
+  [
+    "Green grapes",
+    "Fruits & vegetables",
+    "500 g",
+    8900,
+    "🍇",
+    "Sweet grapes for snacks and fruit bowls."
+  ],
+  [
+    "Fresh carrots",
+    "Fruits & vegetables",
+    "500 g",
+    4500,
+    "🥕",
+    "Carrots for salads, soups and cooking."
+  ],
+  [
+    "Cucumbers",
+    "Fruits & vegetables",
+    "500 g",
+    3500,
+    "🥒",
+    "Refreshing cucumbers for salads and snacks."
+  ],
+  [
+    "Fresh broccoli",
+    "Fruits & vegetables",
+    "1 piece",
+    9500,
+    "🥦",
+    "Broccoli for stir-fries, salads and steaming."
+  ],
+  [
+    "Fresh onions",
+    "Fruits & vegetables",
+    "1 kg",
+    4800,
+    "🧅",
+    "Everyday onions for curries and cooking."
+  ],
+  [
+    "Fresh lemons",
+    "Fruits & vegetables",
+    "4 pieces",
+    3000,
+    "🍋",
+    "Lemons for drinks, dressings and cooking."
+  ],
+  [
+    "Green bell pepper",
+    "Fruits & vegetables",
+    "250 g",
+    5500,
+    "🫑",
+    "Bell peppers for stir-fries and salads."
+  ],
+  [
+    "Fresh coconut",
+    "Fruits & vegetables",
+    "1 piece",
+    4500,
+    "🥥",
+    "Coconut for chutneys and cooking."
+  ],
+  [
+    "Plain curd",
+    "Dairy & breakfast",
+    "400 g",
+    5500,
+    "🥣",
+    "Creamy plain curd to accompany meals."
+  ],
+  [
+    "Salted butter",
+    "Dairy & breakfast",
+    "100 g",
+    6000,
+    "🧈",
+    "Salted butter for toast and cooking."
+  ],
+  [
+    "Cheese slices",
+    "Dairy & breakfast",
+    "200 g",
+    12500,
+    "🧀",
+    "Cheese slices for sandwiches and snacks."
+  ],
+  [
+    "Breakfast oats",
+    "Dairy & breakfast",
+    "500 g",
+    12500,
+    "🥣",
+    "Oats for a warm breakfast or overnight oats."
+  ],
+  [
+    "Chocolate cookies",
+    "Snacks & drinks",
+    "200 g",
+    7900,
+    "🍪",
+    "Chocolate cookies for a sweet snack."
+  ],
+  [
+    "Popcorn",
+    "Snacks & drinks",
+    "100 g",
+    4900,
+    "🍿",
+    "A crunchy popcorn snack for movie nights."
+  ],
+  [
+    "Green tea",
+    "Snacks & drinks",
+    "25 bags",
+    13500,
+    "🍵",
+    "Green tea bags for a warm drink."
+  ],
+  [
+    "Ground coffee",
+    "Snacks & drinks",
+    "100 g",
+    18900,
+    "☕",
+    "Ground coffee for a freshly brewed cup."
+  ],
+  [
+    "Chickpeas",
+    "Pantry",
+    "500 g",
+    8500,
+    "🫘",
+    "Chickpeas for chana masala and salads."
+  ],
+  [
+    "Sunflower oil",
+    "Pantry",
+    "1 litre",
+    16500,
+    "🫙",
+    "Cooking oil for everyday recipes."
+  ],
+  [
+    "Honey",
+    "Pantry",
+    "250 g",
+    14500,
+    "🍯",
+    "Honey for tea, toast and breakfast."
+  ],
+  [
+    "Bath soap",
+    "Home care",
+    "3 bars",
+    9900,
+    "🧼",
+    "A pack of three soap bars for daily use."
+  ]
+]

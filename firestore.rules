@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Offer, stock and checkout state are changed only by trusted server code.
+    match /products/{productId} {
+      allow read: if request.auth != null && (resource.data.status == 'active' || resource.data.merchantId == request.auth.uid);
+      allow write: if false;
+    }
+    match /admin_accounts/{adminId} {
+      allow read: if request.auth != null && request.auth.uid == adminId;
+      allow write: if false;
+    }
+    match /deletion_requests/{userId} {
+      allow read: if request.auth != null && (request.auth.uid == userId ||
+        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+      allow write: if false;
+    }
+    match /support_tickets/{ticketId} {
+      allow read: if request.auth != null && (resource.data.userId == request.auth.uid ||
+        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+      allow write: if false;
+    }
+    match /merchant_accounts/{merchantId} {
+      allow read: if request.auth != null && (request.auth.uid == merchantId ||
+        get(/databases/$(database)/documents/admin_accounts/$(request.auth.uid)).data.status == 'active');
+      allow write: if false;
+    }
+    match /orders/{orderId} {
+      allow read: if request.auth != null && (resource.data.customerId == request.auth.uid ||
+        (resource.data.merchantId == request.auth.uid && get(/databases/$(database)/documents/merchant_accounts/$(request.auth.uid)).data.status == 'approved'));
+      allow write: if false;
+    }
+    match /delivery_quotes/{quoteId} {
+      allow read: if request.auth != null && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+    match /group_offers/{offerId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+      match /members/{memberId} {
+        allow read: if request.auth != null && request.auth.uid == memberId;
+        allow write: if false;
+      }
+    }
+    match /users/{userId}/group_checkout_drafts/{offerId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+    match /users/{userId}/notifications/{notificationId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if false;
+    }
+    match /customer_profiles/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['name', 'phone', 'address', 'instructions', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['name', 'phone', 'address', 'instructions', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 100
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 30
+        && request.resource.data.address is string && request.resource.data.address.size() <= 500
+        && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 300
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+      match /addresses/{addressId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['label', 'address', 'instructions', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['label', 'address', 'instructions', 'updatedAt'])
+          && request.resource.data.label is string && request.resource.data.label.size() >= 1 && request.resource.data.label.size() <= 50
+          && request.resource.data.address is string && request.resource.data.address.size() >= 12 && request.resource.data.address.size() <= 500
+          && request.resource.data.instructions is string && request.resource.data.instructions.size() <= 300
+          && request.resource.data.updatedAt == request.time;
+      }
+    }
+    match /users/{userId}/order_previews/{orderId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasAll(['status', 'recipient', 'phone', 'address', 'payment', 'total', 'items', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['status', 'recipient', 'phone', 'address', 'payment', 'total', 'items', 'createdAt', 'latitude', 'longitude'])
+        && request.resource.data.status == 'preview'
+        && request.resource.data.recipient is string && request.resource.data.recipient.size() >= 2 && request.resource.data.recipient.size() <= 100
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 10 && request.resource.data.phone.size() <= 30
+        && request.resource.data.address is string && request.resource.data.address.size() >= 12 && request.resource.data.address.size() <= 500
+        && request.resource.data.payment in ['Cash on delivery', 'Razorpay']
+        && request.resource.data.total is int && request.resource.data.total > 0 && request.resource.data.total <= 1000000
+        && request.resource.data.items is list && request.resource.data.items.size() > 0 && request.resource.data.items.size() <= 40
+        && request.resource.data.createdAt == request.time
+        && (!('latitude' in request.resource.data) || (request.resource.data.latitude is number && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90))
+        && (!('longitude' in request.resource.data) || (request.resource.data.longitude is number && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180));
+      allow update, delete: if false;
+    }
+    match /groups/{groupId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['name', 'target', 'ownerId', 'createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80
+        && request.resource.data.target is int
+        && request.resource.data.target >= 2 && request.resource.data.target <= 100
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+      match /members/{userId} {
+        allow read: if request.auth != null;
+        allow create: if request.auth != null && request.auth.uid == userId
+          && request.resource.data.keys().hasOnly(['joinedAt'])
+          && request.resource.data.joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/groups/$(groupId));
+        allow delete: if request.auth != null && request.auth.uid == userId;
+        allow update: if false;
+      }
+    }
+  }
+}
