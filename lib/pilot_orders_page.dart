@@ -663,8 +663,8 @@ class _PilotOrdersPageState extends State<PilotOrdersPage> {
         ? readInt(data['subtotalPaise'])
         : items.fold<int>(
             0,
-            (sum, it) =>
-                sum + readInt(it['pricePaise']) * readInt(it['quantity'], 1),
+            (acc, it) =>
+                acc + readInt(it['pricePaise']) * readInt(it['quantity'], 1),
           );
     final bill = readMap(data['billBreakdown']);
     final deliveryFeePaise = data.containsKey('deliveryFeePaise')

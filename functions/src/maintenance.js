@@ -4,8 +4,20 @@ const policy = require('./group_policy');
 
 const QUOTE_RETENTION_MS = 24 * 60 * 60 * 1000;
 
+async function runTxWithRetry(db, fn, maxAttempts = 4) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await db.runTransaction(fn);
+    } catch (err) {
+      const retryable = err?.code === 3 && /Transaction is invalid or closed/i.test(String(err?.details || err?.message || ''));
+      if (!retryable || attempt === maxAttempts) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 40 * attempt));
+    }
+  }
+}
+
 async function expireOffer(db, offerRef, nowMillis = Date.now()) {
-  await db.runTransaction(async (tx) => {
+  await runTxWithRetry(db, async (tx) => {
     const offer = await tx.get(offerRef);
     if (!offer.exists) return;
     const g = offer.data();
@@ -48,7 +60,7 @@ async function expireOffer(db, offerRef, nowMillis = Date.now()) {
 }
 
 async function expireDraft(db, draftRef, nowMillis = Date.now()) {
-  await db.runTransaction(async (tx) => {
+  await runTxWithRetry(db, async (tx) => {
     const draft = await tx.get(draftRef);
     if (!draft.exists || draft.get('status') !== 'awaiting_checkout' || draft.get('expiryQuarantined') === true) return;
     const checkoutDeadline = draft.get('checkoutDeadline');

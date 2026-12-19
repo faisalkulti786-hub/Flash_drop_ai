@@ -1858,7 +1858,7 @@ class _MerchantOrderCardState extends State<_MerchantOrderCard> {
                         children: [
                           Expanded(
                             child: Text(
-                              '${qty}× $itemName${unit.isEmpty ? '' : ' ($unit)'}',
+                              '$qty× $itemName${unit.isEmpty ? '' : ' ($unit)'}',
                               style: const TextStyle(
                                 color: AppColors.textPrimary,
                                 fontSize: 13,

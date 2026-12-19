@@ -82,7 +82,7 @@ class OrdersPage extends StatelessWidget {
     final payment = readString(order['payment'], 'Preview');
     final itemCount = items.fold<int>(
       0,
-      (sum, item) => sum + readInt(item['quantity'], 1),
+      (total, item) => total + readInt(item['quantity'], 1),
     );
 
     return Card(

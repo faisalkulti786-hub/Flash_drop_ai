@@ -92,7 +92,7 @@ class _SupportPageState extends State<SupportPage> {
         'requestId': _pendingId,
         'subject': currentSubject,
         'message': currentMessage,
-        if (currentOrderId != null) 'orderId': currentOrderId,
+        'orderId': ?currentOrderId,
       });
 
       if (!mounted) return;

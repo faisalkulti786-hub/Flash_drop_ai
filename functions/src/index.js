@@ -298,10 +298,11 @@ exports.submitSupportTicket = onCall({region: REGION}, async (request) => {
     throw new HttpsError('invalid-argument', 'Enter a subject and a message.');
   }
   const ticketRef = db.collection('support_tickets').doc(ticketId);
+  const limitRef = rateRef(db, 'support', userId);
+  const orderRef = orderId ? db.collection('orders').doc(orderId) : null;
   return db.runTransaction(async (tx) => {
-    const reads = [tx.get(ticketRef)];
-    if (orderId) reads.push(tx.get(db.collection('orders').doc(orderId)));
-    const [existing, order] = await Promise.all(reads);
+    const refs = orderRef ? [ticketRef, limitRef, orderRef] : [ticketRef, limitRef];
+    const [existing, limitSnap, order] = await tx.getAll(...refs);
     if (existing.exists) {
       if (
         existing.get('userId') !== userId ||
@@ -316,8 +317,13 @@ exports.submitSupportTicket = onCall({region: REGION}, async (request) => {
     if (orderId && (!order.exists || order.get('customerId') !== userId)) {
       throw new HttpsError('permission-denied', 'Order unavailable.');
     }
-    // All other reads completed above; checkAndConsumeRateLimit performs its read and write before ticket creation.
-    await checkAndConsumeRateLimit(tx, db, 'support', userId, 5, 3600000, Date.now());
+    let nextLimit;
+    try {
+      nextLimit = policy.rateLimit(limitSnap.exists ? limitSnap.data() : null, Date.now(), 5, 3600000);
+    } catch (err) {
+      throw new HttpsError('resource-exhausted', err?.message || 'Too many requests.');
+    }
+    tx.set(limitRef, nextLimit);
     tx.create(ticketRef, {
       userId,
       subject,

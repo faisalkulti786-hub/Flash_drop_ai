@@ -2865,12 +2865,12 @@ class _ProductReviewsSectionState extends State<_ProductReviewsSection> {
           );
         }
 
-        final avg = docs.fold<double>(0, (sum, d) {
+        final avg = docs.fold<double>(0, (acc, d) {
               final m = readMap(d.data());
               final rating = m.containsKey('productRating')
                   ? readDouble(m['productRating'])
                   : readDouble(m['rating']);
-              return sum + rating;
+              return acc + rating;
             }) /
             docs.length;
 

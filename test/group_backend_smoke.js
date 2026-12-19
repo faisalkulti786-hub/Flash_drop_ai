@@ -45,9 +45,35 @@ async function main() {
   if (process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
     const path = `merchant_images/${merchant.localId}/test.png`;
     const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a5sAAAAASUVORK5CYII=', 'base64');
-    const upload = (token, target, body = image, contentType = 'image/png') => fetch(`http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/demo-flashdrop.appspot.com/o?uploadType=media&name=${encodeURIComponent(target)}`, {method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':contentType},body});
+    const upload = async (token, target, body = image, contentType = 'image/png') => {
+      const start = await fetch(`http://${process.env.FIREBASE_STORAGE_EMULATOR_HOST}/v0/b/demo-flashdrop.appspot.com/o?name=${encodeURIComponent(target)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Goog-Upload-Protocol': 'resumable',
+          'X-Goog-Upload-Command': 'start',
+          'X-Goog-Upload-Header-Content-Length': String(body.length),
+          'X-Goog-Upload-Header-Content-Type': contentType,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({name: target, contentType}),
+      });
+      if (!start.ok) return start;
+      const uploadUrl = start.headers.get('x-goog-upload-url');
+      return fetch(uploadUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Goog-Upload-Offset': '0',
+          'X-Goog-Upload-Command': 'upload, finalize',
+          'Content-Type': contentType,
+        },
+        body,
+      });
+    };
     if ((await upload(a.idToken, path)).ok) throw Error('Another user uploaded to merchant storage');
-    if (!(await upload(merchant.idToken, path)).ok) throw Error('Approved merchant image upload failed');
+    const uploadRes = await upload(merchant.idToken, path);
+    if (!uploadRes.ok) throw Error(`Approved merchant image upload failed (${uploadRes.status}): ${await uploadRes.text()}`);
     if ((await upload(merchant.idToken, path)).ok) throw Error('Immutable product image was overwritten');
     if ((await upload(merchant.idToken, `merchant_images/${merchant.localId}/bad.png`, image, 'application/pdf')).ok) throw Error('Invalid image type was accepted');
     if ((await call('setSandboxProductImage', a.idToken, {productId,imagePath:path})).ok) throw Error('Another user changed the product image');

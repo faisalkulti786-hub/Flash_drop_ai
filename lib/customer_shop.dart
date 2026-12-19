@@ -1344,7 +1344,7 @@ class _GuestBannerCarouselState extends State<_GuestBannerCarousel> {
     return Column(
       children: [
         SizedBox(
-          height: 215,
+          height: 232,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(22),
             child: Stack(
@@ -1386,8 +1386,12 @@ class _GuestBannerCarouselState extends State<_GuestBannerCarousel> {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.all(18),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 14,
+                          ),
                           child: Column(
+                            mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
